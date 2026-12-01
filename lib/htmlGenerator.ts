@@ -2,7 +2,15 @@
 import type { Exam, Settings } from '../types';
 import { QuestionType } from '../types';
 import { escapeHtml, sanitizeRichHtml } from './utils';
+import {
+  getCssFontStack,
+  getEffectiveHeaderFontId,
+  getEffectiveArabicFontId,
+  buildGoogleFontsUrl,
+} from './fonts';
 import katexStyles from 'katex/dist/katex.min.css?inline';
+import katexJs from 'katex/dist/katex.min.js?raw';
+import autoRenderJs from 'katex/dist/contrib/auto-render.min.js?raw';
 
 // Helper functions for RTL
 const toArabicNumeral = (n: string | number): string => {
@@ -78,6 +86,8 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
         logos, 
         examHeaderLines, 
         fontFamily, 
+        headerFontFamily,
+        arabicFontFamily,
         fontSize,
         templatePreset = 'standard',
         headerStyle = templatePreset,
@@ -85,8 +95,8 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
         showHamdalah = templatePreset === 'madrasah',
         arabicOptionStyle = templatePreset === 'madrasah' ? 'hijaiyah' : 'latin',
         showPointsBadge = templatePreset === 'cambridge',
-        stimulusStyle = templatePreset === 'kemendikbud' ? 'modern_card' : 'bordered',
-        dividerStyle = templatePreset === 'kemendikbud' ? 'modern' : (templatePreset === 'cambridge' ? 'solid' : 'double')
+        stimulusStyle = templatePreset === 'kemendikbud' ? 'modern_card' : (templatePreset === 'minimal' ? 'minimal' : 'bordered'),
+        dividerStyle = templatePreset === 'kemendikbud' ? 'modern' : (templatePreset === 'cambridge' || templatePreset === 'minimal' ? 'solid' : 'double')
     } = settings;
     const { direction, layoutColumns } = exam;
     const T = translations[direction];
@@ -137,7 +147,9 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
 
                 const questionNumber = isRTL ? toArabicNumeral(q.number) : q.number;
                 const questionText = sanitizeRichHtml(q.text);
-                const pointsBadgeHtml = showPointsBadge ? `<span class="points-badge">[1 mark]</span>` : '';
+                const pointsBadgeHtml = showPointsBadge
+                    ? `<span class="points-badge">${templatePreset === 'cambridge' ? '[1 mark]' : '[1 poin]'}</span>`
+                    : '';
                 let choicesHtml = '';
                 switch(q.type) {
                     case QuestionType.MULTIPLE_CHOICE:
@@ -309,11 +321,11 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
             `
             : '';
 
-        const basmalahHtml = (showBasmalah || templatePreset === 'madrasah') 
+        const basmalahHtml = showBasmalah
             ? `<div class="exam-basmalah" dir="rtl"><bdi>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</bdi></div>`
             : '';
 
-        const hamdalahHtml = (showHamdalah || templatePreset === 'madrasah')
+        const hamdalahHtml = showHamdalah
             ? `<div class="exam-hamdalah" dir="rtl"><bdi>— اَلْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ —</bdi></div>`
             : '';
         
@@ -360,11 +372,11 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
             metaHtml = `
                 <div class="meta-container meta-compact">
                     <div class="compact-meta-line">
-                        <span><strong>Nama:</strong> ........................................</span>
-                        <span><strong>Kelas:</strong> ${escapeHtml(exam.class)}</span>
-                        <span><strong>Mapel:</strong> ${escapeHtml(exam.subject)}</span>
-                        <span><strong>Waktu:</strong> ${escapeHtml(exam.waktuUjian || '-')}</span>
-                        <span class="compact-score-badge">Nilai: [ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ]</span>
+                        <span><strong>${T.name}:</strong> ........................................</span>
+                        <span><strong>${T.class}:</strong> ${escapeHtml(exam.class)}</span>
+                        <span><strong>${T.subject}:</strong> ${escapeHtml(exam.subject)}</span>
+                        <span><strong>${T.examTime}:</strong> ${escapeHtml(exam.waktuUjian || '-')}</span>
+                        <span class="compact-score-badge">${T.score}: [ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ]</span>
                     </div>
                 </div>
             `;
@@ -407,7 +419,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
                         </table>
                         <div class="score-box-modern">
                             <div class="score-title">NILAI / CAPAIAN</div>
-                            <div class="score-sub">Fase ${escapeHtml(exam.class)}</div>
+                            <div class="score-sub">${/^fase\b/i.test((exam.class || '').trim()) ? escapeHtml(exam.class) : `Fase ${escapeHtml(exam.class)}`}</div>
                         </div>
                     </div>
                 </div>
@@ -500,7 +512,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
                                 const answerIndex = (q.matchingAnswers || []).findIndex(a => a.id === pair.answerId);
                                 if (promptIndex > -1 && answerIndex > -1) {
                                     const pNum = isRTL ? toArabicNumeral(promptIndex + 1) : promptIndex + 1;
-                                    const aLet = isRTL ? toArabicLetter(answerIndex) : String.fromCharCode(65 + answerIndex);
+                                    const aLet = useHijaiyah ? toArabicLetter(answerIndex) : String.fromCharCode(65 + answerIndex);
                                     return `<div>${pNum} &rarr; ${aLet}</div>`;
                                 }
                                 return '';
@@ -559,7 +571,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
                                     const choice = choices.find(c => c.id === choiceId);
                                     if (!choice) return '?';
                                     const choiceIndex = choices.indexOf(choice);
-                                    return isRTL ? toArabicLetter(choiceIndex) : String.fromCharCode(65 + choiceIndex);
+                                    return useHijaiyah ? toArabicLetter(choiceIndex) : String.fromCharCode(65 + choiceIndex);
                                 };
 
                                 let answerDisplay: string;
@@ -630,7 +642,12 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
         `;
     }
     // --- End Main Content Generation ---
-    const fontFallback = ['Liberation Serif', 'Amiri', 'Areef Ruqaa'].includes(fontFamily) ? 'serif' : 'sans-serif';
+    const effectiveHeaderFontId = getEffectiveHeaderFontId({ fontFamily, headerFontFamily });
+    const effectiveArabicFontId = getEffectiveArabicFontId({ fontFamily, arabicFontFamily });
+    const bodyFontStack = getCssFontStack(fontFamily, effectiveArabicFontId);
+    const headerFontStack = getCssFontStack(effectiveHeaderFontId, effectiveArabicFontId);
+    const arabicFontStack = getCssFontStack(effectiveArabicFontId);
+    const googleFontsHref = buildGoogleFontsUrl([fontFamily, effectiveHeaderFontId, effectiveArabicFontId]);
 
     const columnarStyles = ((layoutColumns || 1) === 2 && mode === 'exam') ? `
         .exam-body {
@@ -659,7 +676,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
             margin: 0;
         }
         body { 
-            font-family: "${fontFamily}", ${fontFallback};
+            font-family: ${bodyFontStack};
             line-height: ${lineSpacing};
             font-size: ${fontSize}pt;
         }
@@ -788,8 +805,10 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
             flex-shrink: 1;
             min-width: 0; /* Critical for allowing flex item to shrink */
             text-align: center;
+            font-family: ${headerFontStack};
         }
         .exam-header .header-text p { 
+            font-family: ${headerFontStack};
             font-weight: bold; 
             font-size: 1.1em;
             line-height: 1.2; 
@@ -826,7 +845,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
         .exam-basmalah {
             text-align: center;
             font-size: 1.4em;
-            font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', serif;
+            font-family: ${arabicFontStack};
             margin: 0.6rem 0 1rem 0;
             padding: 0.35rem 0;
             font-weight: normal;
@@ -836,7 +855,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
         .exam-hamdalah {
             text-align: center;
             font-size: 1.2em;
-            font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', serif;
+            font-family: ${arabicFontStack};
             margin: 1.5rem 0 0.5rem 0;
             padding: 0.5rem 0;
             font-weight: normal;
@@ -844,6 +863,14 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
             color: #334155;
             break-inside: avoid;
         }
+        .arabic-text, [lang="ar"] {
+            font-family: ${arabicFontStack};
+        }
+        ${useHijaiyah ? `
+        .choice-marker, .choice-letter, .matching-table .answer-letter {
+            font-family: ${arabicFontStack};
+        }
+        ` : ''}
 
         /* --- META CONTAINERS --- */
         .meta-container { margin: 1rem 0; }
@@ -1247,8 +1274,12 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
     `;
 
     const mathRenderScript = `
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js"></script>
+    <script>
+      ${katexJs}
+    </script>
+    <script>
+      ${autoRenderJs}
+    </script>
     <script>
       function renderSoalGeniusMath() {
         if (typeof renderMathInElement !== 'function') return;
@@ -1528,7 +1559,7 @@ export const generateHtmlContent = (exam: Exam, settings: Settings, mode: 'exam'
     <title>${escapeHtml(exam.title || 'Ujian')}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Areef+Ruqaa:wght@400;700&family=Liberation+Sans:ital,wght@0,400;0,700;1,400;1,700&family=Liberation+Serif:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+    <link href="${googleFontsHref}" rel="stylesheet">
     <style>${embeddedStyles}</style>
 </head>
 <body>

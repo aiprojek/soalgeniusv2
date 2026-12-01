@@ -40,6 +40,35 @@ const getBuildVersion = (command: 'serve' | 'build') => {
   return `${meta.date}.${String(meta.count).padStart(2, '0')}`;
 };
 
+const soalgeniusPwaBuildPlugin = (buildVersion: string) => ({
+  name: 'soalgenius-pwa-build-stamp',
+  closeBundle() {
+    const distDir = path.resolve(__dirname, 'dist');
+    if (!fs.existsSync(distDir)) return;
+
+    const swDistPath = path.join(distDir, 'sw.js');
+    if (fs.existsSync(swDistPath)) {
+      const swContent = fs.readFileSync(swDistPath, 'utf8');
+      const stampedSw = swContent.replace(/__SOALGENIUS_BUILD_VERSION__/g, buildVersion);
+      fs.writeFileSync(swDistPath, stampedSw, 'utf8');
+    }
+
+    const versionFilePath = path.join(distDir, 'version.json');
+    fs.writeFileSync(
+      versionFilePath,
+      JSON.stringify(
+        {
+          version: buildVersion,
+          builtAt: new Date().toISOString(),
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+  },
+});
+
 export default defineConfig(({ mode, command }) => {
     const env = loadEnv(mode, '.', '');
     const buildVersion = getBuildVersion(command);
@@ -48,12 +77,11 @@ export default defineConfig(({ mode, command }) => {
       server: {
         port: 3000,
         host: '0.0.0.0',
+        allowedHosts: true,
       },
-      plugins: [react()],
+      plugins: [react(), soalgeniusPwaBuildPlugin(buildVersion)],
       define: {
         'import.meta.env.VITE_APP_BUILD_VERSION': JSON.stringify(buildVersion),
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
       },
       resolve: {
         dedupe: ['react', 'react-dom'],

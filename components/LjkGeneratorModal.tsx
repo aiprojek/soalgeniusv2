@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import type { Exam, Settings } from '../types';
 import { generateLjkHtml, type LjkConfig } from '../lib/ljkGenerator';
 import { CloseIcon, PrinterIcon, DownloadIcon, ScanIcon, CheckIcon, ZoomInIcon, ZoomOutIcon } from './Icons';
@@ -64,29 +64,29 @@ export const LjkGeneratorModal: React.FC<LjkGeneratorModalProps> = ({
     const [zoom, setZoom] = useState<number>(0.85);
     const previewContainerRef = useRef<HTMLDivElement>(null);
 
+    const calculateAutoZoom = useCallback(() => {
+        if (!previewContainerRef.current) return;
+        const containerWidth = previewContainerRef.current.clientWidth - 32; // padding
+        if (containerWidth <= 0) return;
+        const paperWidthPx = 210 * 3.78; // 210mm in px (~794px)
+        if (containerWidth < paperWidthPx) {
+            setZoom(Math.max(0.3, Number((containerWidth / paperWidthPx).toFixed(2))));
+        } else {
+            setZoom(0.85);
+        }
+    }, [isOpen, mobileTab]);
+
     // Initial zoom calculation based on container width (like in PreviewView)
     useEffect(() => {
         if (!isOpen) return;
 
-        const calculateZoom = () => {
-            if (!previewContainerRef.current) return;
-            const containerWidth = previewContainerRef.current.clientWidth - 32; // padding
-            if (containerWidth <= 0) return;
-            const paperWidthPx = 210 * 3.78; // 210mm in px (~794px)
-            if (containerWidth < paperWidthPx) {
-                setZoom(Math.max(0.3, Number((containerWidth / paperWidthPx).toFixed(2))));
-            } else {
-                setZoom(0.85);
-            }
-        };
-
-        const timer = setTimeout(calculateZoom, 60);
-        window.addEventListener('resize', calculateZoom);
+        const timer = setTimeout(calculateAutoZoom, 60);
+        window.addEventListener('resize', calculateAutoZoom);
         return () => {
             clearTimeout(timer);
-            window.removeEventListener('resize', calculateZoom);
+            window.removeEventListener('resize', calculateAutoZoom);
         };
-    }, [isOpen, mobileTab]);
+    }, [isOpen, mobileTab, calculateAutoZoom]);
 
     // Generate HTML for preview
     const ljkHtml = useMemo(() => {

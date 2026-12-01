@@ -32,7 +32,7 @@ const MathModal: React.FC<MathModalProps> = ({ isOpen, onClose, onInsert, direct
     const [latex, setLatex] = useState('');
     const [displayMode, setDisplayMode] = useState(false);
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    const T = getTranslations(direction);
+    const T = getTranslations(direction as 'ltr' | 'rtl');
 
     useEffect(() => {
         if (isOpen) {

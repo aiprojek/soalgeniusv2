@@ -5,8 +5,10 @@ import {
     ShieldCheckIcon, LayoutSplitIcon, ServerIcon, PaletteIcon,
     MoonStarsIcon, MortarboardIcon, GlobeIcon, TreeIcon, BuildingIcon,
     CheckIcon, BookmarkPlusIcon, FolderIcon, TagIcon, CloseIcon,
-    BankIcon, ArchiveIcon, ShuffleIcon, EyeIcon, EditIcon
+    BankIcon, ArchiveIcon, ShuffleIcon, EyeIcon, EditIcon, RobotIcon,
+    LightningIcon, CopyIcon, RedoIcon, FileCodeIcon, BoldIcon
 } from '../../components/Icons';
+import { CLOUDFLARE_D1_SCHEMA, CLOUDFLARE_WORKER_SCRIPT } from '../../lib/cloudflareSync';
 import type { View } from '../../App';
 import type { HelpTab } from '../HelpView';
 
@@ -51,7 +53,7 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
         { id: 'QUESTIONS', label: '8 Ragam Jenis Soal', icon: 'bi-card-text' },
         { id: 'BANK', label: 'Bank Soal & Koleksi', icon: 'bi-journal-richtext' },
         { id: 'COMMUNITY', label: 'Pusat MGMP (.sgpkg)', icon: 'bi-globe-americas' },
-        { id: 'PRESET', label: 'Preset Gaya & Cetak', icon: 'bi-palette-fill' },
+        { id: 'PRESET', label: 'Preset, Font & Cetak', icon: 'bi-palette-fill' },
         { id: 'LJK', label: 'LJK & Koreksi Scan', icon: 'bi-qr-code' },
         { id: 'AI', label: 'AI & Smart Import', icon: 'bi-stars' },
         { id: 'CLOUD', label: 'Penyimpanan & Cloud', icon: 'bi-cloud-fill' },
@@ -222,17 +224,18 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
                     </p>
 
                     <div className="space-y-3">
-                        {/* Step 1: Simpan ke Bank */}
+                        {/* Step 1: Simpan & Buat Butir Soal */}
                         <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
                             <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
                                 <span className="w-5 h-5 rounded-full bg-[var(--bg-accent)] text-[var(--text-on-accent)] text-[11px] flex items-center justify-center font-extrabold">1</span>
-                                <span>Menyimpan Butir Soal ke Bank Soal:</span>
+                                <span>Menyimpan & Membuat Butir Soal ke Bank Soal:</span>
                             </div>
-                            <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] pl-7 leading-relaxed">
-                                <li>Saat sedang menyunting naskah di <strong>Editor</strong>, klik ikon <strong>Bookmark (+ Bank Soal)</strong> di sudut kartu butir soal.</li>
-                                <li>Pilih atau ketik label mata pelajaran, kelas, dan topik kompetensi dasar/tag materi.</li>
-                                <li>Butir soal langsung tersimpan secara permanen di database lokal browser (IndexedDB) Anda.</li>
-                            </ol>
+                            <ul className="list-disc list-inside space-y-2 text-[var(--text-secondary)] pl-7 leading-relaxed text-xs">
+                                <li><strong>Dari Naskah Editor:</strong> Saat sedang menyunting naskah di Editor, klik ikon <strong>Bookmark (+ Bank Soal)</strong> di sudut kartu butir soal untuk menyimpannya ke database lokal browser (IndexedDB).</li>
+                                <li><strong>Buat Manual di Bank Soal:</strong> Klik tab <strong>Buat Soal Baru</strong> di menu Bank Soal. Tulis stimulus dengan text editor kaya, rumus matematika KaTeX, gambar AI, dan tentukan kunci penskoran untuk 10 ragam bentuk soal.</li>
+                                <li><strong>AI Generator Soal di Bank:</strong> Di tab <strong>Buat Soal Baru</strong>, klik kartu <strong>AI Generator Soal</strong> untuk membuat 1–10 butir soal baru secara otomatis menggunakan Pollinations.ai (gratis), OpenRouter, atau Gemini. Soal hasil generasi langsung tersimpan ke koleksi Bank Soal sesuai mata pelajaran dan jenjang kelas target. Anda juga dapat memilih tombol <em>Isi Draf via AI</em> untuk memuat butir soal ke formulir editor.</li>
+                                <li><strong>Smart Import (Word / PDF) di Bank:</strong> Di tab <strong>Buat Soal Baru</strong>, klik kartu <strong>Smart Import</strong> lalu tempel naskah dokumen soal Anda. Sistem otomatis membedah teks stimulus, opsi pilihan, dan kunci jawaban, lalu menyimpannya sekaligus ke Bank Soal.</li>
+                            </ul>
                         </div>
 
                         {/* Step 2: Edit Massal (Bulk Edit) */}
@@ -464,10 +467,104 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
                     </div>
 
                     <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
-                        <span className="font-bold text-[var(--text-primary)]">Cara Menerapkan Preset:</span>
+                        <span className="font-bold text-[var(--text-primary)]">Cara Menerapkan & Menyesuaikan Preset:</span>
                         <ul className="list-disc list-inside space-y-1 text-[var(--text-secondary)] leading-relaxed">
                             <li><strong>Dari Layar Pratinjau (Preview):</strong> Klik tombol <strong>Gaya Visual</strong> pada toolbar atas, pilih preset, dan klik <em>Terapkan</em>.</li>
-                            <li><strong>Dari Menu Pengaturan:</strong> Buka <strong>Pengaturan → Preset Gaya</strong> untuk menerapkan gaya default dan mengatur opsi halus (toggle Basmalah, gaya garis kop, dan opsi Arab).</li>
+                            <li><strong>Dari Menu Pengaturan:</strong> Buka <strong>Pengaturan → Preset Gaya</strong> untuk menerapkan gaya default serta mengatur toggle Basmalah/Hamdalah, gaya garis kop, dan opsi Hijaiyah.</li>
+                            <li><strong>Kustomisasi Font Terpisah:</strong> Setelah memilih preset, Anda tetap bebas mengganti font Kop Surat, Soal, dan Arab secara independen melalui menu <strong>Pengaturan → Kertas &amp; Tipografi</strong>.</li>
+                        </ul>
+                    </div>
+                </div>
+            )
+        },
+        {
+            id: 'advanced-typography-fonts',
+            category: 'PRESET',
+            title: 'Mengatur Font Kop Surat, Naskah Soal, & Teks Arab',
+            icon: BoldIcon,
+            badge: 'Tipografi Pro',
+            badgeColor: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800',
+            readTime: '3 mnt baca',
+            summary: 'Atur font terpisah untuk Kop Surat, Naskah Soal (padanan Times New Roman, Calibri, Arial, Cambria), dan 12 pilihan font Arab Google Fonts.',
+            keywords: ['font', 'tipografi', 'kop', 'kop surat', 'soal', 'arab', 'google font', 'microsoft', 'times new roman', 'calibri', 'arial', 'cambria', 'georgia', 'tinos', 'carlito', 'arimo', 'caladea', 'amiri', 'scheherazade', 'cairo', 'kufi', 'ruqaa', 'docx'],
+            actionLabel: 'Atur Font di Pengaturan',
+            actionView: 'settings',
+            content: () => (
+                <div className="space-y-4 text-xs sm:text-sm">
+                    <p className="leading-relaxed">
+                        Fitur <strong>Pengaturan Font Lanjutan</strong> memungkinkan Anda membedakan jenis huruf antara <strong>Kop Surat</strong>, <strong>Naskah &amp; Butir Soal</strong>, serta <strong>Teks Arab / Basmalah / Hijaiyah</strong> secara independen dengan pratinjau langsung di layar.
+                    </p>
+
+                    {/* 1. Tiga Lapisan Font Terpisah */}
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2.5">
+                        <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                            <span className="w-5 h-5 rounded-full bg-[var(--bg-accent)] text-[var(--text-on-accent)] text-[11px] flex items-center justify-center font-extrabold">1</span>
+                            <span>Mengatur 3 Jenis Font Secara Terpisah:</span>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] pl-7 leading-relaxed">
+                            <li>Buka menu <strong>Pengaturan → Tab Kertas &amp; Tipografi</strong> (tersedia juga pintasan <em>Font Khusus Kop Surat</em> di tab <strong>Kop Surat</strong>).</li>
+                            <li>
+                                Sesuaikan tiga pemilih font berikut sesuai kebutuhan naskah:
+                                <ul className="list-disc list-inside pl-4 mt-1 space-y-1 text-xs">
+                                    <li><strong>1. Font Kop Surat:</strong> Pilih <em>Sama dengan Font Naskah Soal</em> atau pilih font berbeda (misal <em>Montserrat</em>, <em>Plus Jakarta Sans</em>, <em>Cinzel</em>, atau <em>Noto Kufi Arabic</em>) agar kop lembaga tampil menonjol.</li>
+                                    <li><strong>2. Font Naskah &amp; Butir Soal:</strong> Mengatur seluruh teks soal, pilihan jawaban, instruksi, tabel, dan identitas siswa.</li>
+                                    <li><strong>3. Font Teks Arab, Basmalah &amp; Hijaiyah:</strong> Otomatis digunakan pada kaligrafi Basmalah, Hamdalah, opsi huruf Hijaiyah (أ، ب، ج، د), maupun potongan ayat/kata Arab di tengah soal Bahasa Indonesia.</li>
+                                </ul>
+                            </li>
+                            <li>Periksa hasilnya langsung pada kotak <strong>Pratinjau Langsung Tipografi Kertas Ujian</strong> di bagian bawah, lalu klik <strong>Simpan Pengaturan</strong>.</li>
+                        </ol>
+                    </div>
+
+                    {/* 2. Padanan Google Fonts <-> Microsoft Office */}
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-blue-200 dark:border-blue-800/60 bg-blue-50/40 dark:bg-blue-950/20 space-y-2.5">
+                        <div className="flex items-center gap-2 font-bold text-blue-900 dark:text-blue-200">
+                            <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] flex items-center justify-center font-extrabold">2</span>
+                            <span>Daftar Google Fonts Padanan Microsoft Office (Ekspor Word Akurat):</span>
+                        </div>
+                        <p className="text-xs text-blue-950/80 dark:text-blue-200/80 leading-relaxed pl-7">
+                            Seluruh font di bawah ini dimuat otomatis dari Google Fonts agar tampilan PDF/cetak presisi, dan saat Anda mengekspor ke <strong>Microsoft Word (.docx)</strong> sistem otomatis memetakannya ke font asli MS Office:
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-0 sm:pl-7 text-xs">
+                            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-primary)] border border-[var(--border-primary)]">
+                                <span className="font-bold text-[var(--text-primary)] block">Tinos / Liberation Serif</span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">Padanan <strong>Times New Roman</strong> (Standar Ujian Nasional)</span>
+                            </div>
+                            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-primary)] border border-[var(--border-primary)]">
+                                <span className="font-bold text-[var(--text-primary)] block">Arimo / Liberation Sans</span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">Padanan <strong>Arial</strong> (Sans-serif bersih &amp; tegas)</span>
+                            </div>
+                            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-primary)] border border-[var(--border-primary)]">
+                                <span className="font-bold text-[var(--text-primary)] block">Carlito</span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">Padanan <strong>Calibri</strong> (Standar MS Word modern &amp; hemat baris)</span>
+                            </div>
+                            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-primary)] border border-[var(--border-primary)]">
+                                <span className="font-bold text-[var(--text-primary)] block">Caladea</span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">Padanan <strong>Cambria</strong> (Serif akademik &amp; Matematika/IPA)</span>
+                            </div>
+                            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-primary)] border border-[var(--border-primary)]">
+                                <span className="font-bold text-[var(--text-primary)] block">Gelasio &amp; EB Garamond</span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">Padanan <strong>Georgia</strong> &amp; <strong>Garamond</strong> (Editorial/Literasi)</span>
+                            </div>
+                            <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-primary)] border border-[var(--border-primary)]">
+                                <span className="font-bold text-[var(--text-primary)] block">Cousine</span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">Padanan <strong>Courier New</strong> (Monospace kode/Informatika)</span>
+                            </div>
+                        </div>
+                        <p className="text-[11px] text-blue-900/80 dark:text-blue-200/80 pl-7">
+                            Tersedia juga font modern &amp; display tambahan seperti <em>Plus Jakarta Sans, Inter, Open Sans, Roboto, Lato, Montserrat, Merriweather, PT Serif, Cinzel,</em> dan <em>Playfair Display</em>.
+                        </p>
+                    </div>
+
+                    {/* 3. 12 Pilihan Font Arab */}
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2">
+                        <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+                            <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] flex items-center justify-center font-extrabold">3</span>
+                            <span>12 Pilihan Font Arab Madrasah &amp; Al-Qur&apos;an:</span>
+                        </div>
+                        <ul className="list-disc list-inside space-y-1 text-xs text-emerald-950/90 dark:text-emerald-100/90 pl-7 leading-relaxed">
+                            <li><strong>Naskh Klasik &amp; Ayat:</strong> <em>Amiri</em> (standar kitab Kemenag), <em>Amiri Quran</em> (mushaf &amp; tajwid), <em>Scheherazade New</em> (harakat tinggi sangat jelas), <em>Noto Naskh Arabic</em>, <em>Lateef</em> (ramah siswa MI/SD), dan <em>Harmattan</em> (tebal ramah fotokopi).</li>
+                            <li><strong>Kufi &amp; Modern (Kop/Bilingual):</strong> <em>Noto Kufi Arabic</em>, <em>Reem Kufi</em>, <em>Cairo</em>, <em>Tajawal</em>, dan <em>Readex Pro</em>.</li>
+                            <li><strong>Kaligrafi Tulisan Tangan:</strong> <em>Aref Ruqaa</em> untuk judul khat Ruq&apos;ah, Basmalah, maupun naskah seni kaligrafi.</li>
                         </ul>
                     </div>
                 </div>
@@ -654,6 +751,156 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
             )
         },
         {
+            id: 'ai-question-generator-guide',
+            category: 'AI',
+            title: 'Panduan AI Generator Soal (Pollinations, OpenRouter & Gemini)',
+            icon: StarsIcon,
+            badge: 'Kecerdasan Buatan',
+            badgeColor: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800',
+            readTime: '3 mnt baca',
+            summary: 'Pembuatan butir soal otomatis berbasis materi, jenjang kelas, dan tingkat kesulitan HOTS dengan 3 opsi penyedia model AI.',
+            keywords: ['ai', 'generator', 'kecerdasan buatan', 'pollinations', 'openrouter', 'gemini', 'api key', 'hots', 'stimulus', 'pilihan ganda', 'esai', 'byok', 'buat soal', 'otomatis', 'kurikulum'],
+            actionLabel: 'Buka Editor Naskah',
+            actionView: 'editor',
+            content: (navigate) => (
+                <div className="space-y-4 text-xs sm:text-sm">
+                    <p className="leading-relaxed">
+                        Fitur <strong>AI Generator Soal</strong> membantu Bapak/Ibu guru merancang draf naskah ujian berkualitas secara instan. Cukup masukkan topik atau materi pembelajaran, pilih jenjang kelas, tingkat kesulitan, serta format soal yang diinginkan—sistem AI akan menyusun butir soal lengkap dengan pilihan opsi dan kunci jawaban yang langsung disisipkan ke naskah editor.
+                    </p>
+
+                    {/* 3 Penyedia AI */}
+                    <div className="space-y-2">
+                        <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <StarsIcon className="text-purple-600 dark:text-purple-400" />
+                            <span>Pilihan 3 Penyedia AI (Multi-Provider):</span>
+                        </span>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] border border-emerald-500/30 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-bold text-emerald-700 dark:text-emerald-400">1. Pollinations.ai</span>
+                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 uppercase">Gratis & Instan</span>
+                                </div>
+                                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                    Dapat langsung digunakan <strong>tanpa registrasi</strong> dan <strong>tanpa API Key</strong>. Sangat praktis untuk membuat 1–5 soal cepat kapan saja.
+                                </p>
+                            </div>
+
+                            <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] border border-indigo-500/30 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-bold text-indigo-700 dark:text-indigo-400">2. OpenRouter AI</span>
+                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 uppercase">BYOK / Fleksibel</span>
+                                </div>
+                                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                    Mendukung ratusan model AI mutakhir (<strong>Llama 3.3, DeepSeek R1/V3, Gemini 2.0 Flash Free, Qwen 2.5</strong>) menggunakan API Key OpenRouter pribadi.
+                                </p>
+                            </div>
+
+                            <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] border border-purple-500/30 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-bold text-purple-700 dark:text-purple-400">3. Google Gemini</span>
+                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-300 uppercase">AI Studio</span>
+                                </div>
+                                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                    Model resmi <strong>Gemini 2.5 Flash</strong> dengan kecepatan kilat dan penalaran mendalam menggunakan API Key gratis dari Google AI Studio.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Langkah Konfigurasi & Default Provider */}
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2.5">
+                        <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                            <span className="w-5 h-5 rounded-full bg-[var(--bg-accent)] text-[var(--text-on-accent)] text-[11px] flex items-center justify-center font-extrabold">1</span>
+                            <span>Menentukan Penyedia AI Default & Mengatur Kunci API:</span>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] pl-7 leading-relaxed">
+                            <li>Buka menu <strong>Pengaturan</strong> lalu pilih tab <strong>AI</strong>.</li>
+                            <li>
+                                Pada bagian <strong>Penyedia AI Default (Otomatis Aktif)</strong>, klik salah satu kartu penyedia yang ingin Anda jadikan bawaan utama:
+                                <ul className="list-disc list-inside pl-4 mt-1 space-y-0.5 text-[11px]">
+                                    <li><strong>Pollinations.ai:</strong> Pilihan tercepat tanpa perlu kunci API.</li>
+                                    <li><strong>OpenRouter:</strong> Masukkan API Key OpenRouter Anda (didukung pemilihan model cepat & uji koneksi).</li>
+                                    <li><strong>Google Gemini:</strong> Masukkan API Key Gemini dari Google AI Studio.</li>
+                                </ul>
+                            </li>
+                            <li>Klik tombol <strong>Uji Koneksi</strong> untuk memverifikasi API Key, lalu klik <strong>Simpan Pengaturan</strong>.</li>
+                            <li>Penyedia AI default ini akan otomatis langsung terpilih ketika Anda membuka modal AI Generator di Editor.</li>
+                        </ol>
+                    </div>
+
+                    {/* Langkah Pembuatan Soal di Editor */}
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2.5">
+                        <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                            <span className="w-5 h-5 rounded-full bg-[var(--bg-accent)] text-[var(--text-on-accent)] text-[11px] flex items-center justify-center font-extrabold">2</span>
+                            <span>Langkah Membuat Soal Otomatis di Editor:</span>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] pl-7 leading-relaxed">
+                            <li>Masuk ke lembar naskah ujian di menu <strong>Editor</strong>.</li>
+                            <li>Pada bilah aksi bagian bawah, klik tombol <strong>AI Generator</strong> (ikon bintang) di samping tombol <em>Tambah Soal</em>.</li>
+                            <li>
+                                Periksa menu dropdown <strong>Penyedia AI</strong> (sudah otomatis terpilih penyedia default Anda, atau Anda dapat menggantinya sewaktu-waktu).
+                            </li>
+                            <li>
+                                Tuliskan <strong>Topik / Materi Pembelajaran</strong> dengan jelas (contoh: <em>Hukum Kekekalan Massa Lavoisier, Perang Diponegoro dan Strategi Benteng Stelsel, Struktur Membran Sel</em>).
+                            </li>
+                            <li>Tentukan <strong>Jenjang / Kelas</strong> (contoh: <em>SMP Kelas 8</em>, <em>SMA Kelas 11</em>).</li>
+                            <li>Pilih <strong>Tingkat Kesulitan</strong>: <em>Mudah</em>, <em>Sedang</em>, <em>Sukar</em>, atau <em>HOTS (Berpikir Tingkat Tinggi)</em>.</li>
+                            <li>
+                                Tentukan <strong>Jenis Soal</strong> (<em>Pilihan Ganda</em>, <em>Esai / Uraian</em>, <em>Isian Singkat</em>, atau <em>Benar / Salah</em>) dan <strong>Jumlah Soal</strong> yang diinginkan (1–10 butir).
+                            </li>
+                            <li>
+                                Klik <strong>Buat Soal Sekarang</strong>. Sistem AI akan merumuskan butir soal, melengkapi opsi pilihan, dan menetapkan master kunci jawaban yang tepat langsung ke dalam naskah Anda.
+                            </li>
+                        </ol>
+                    </div>
+
+                    {/* Tips & Praktik Terbaik Soal HOTS */}
+                    <div className="p-3.5 rounded-[var(--radius-card)] bg-gradient-to-br from-purple-500/5 via-indigo-500/5 to-transparent border border-purple-200 dark:border-purple-850 space-y-2">
+                        <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <SparklesIcon className="text-purple-600 dark:text-purple-400 text-sm" />
+                            <span>Tips Menghasilkan Soal HOTS & Stimulus Kontekstual:</span>
+                        </span>
+                        <ul className="list-disc list-inside space-y-1 text-[var(--text-secondary)] pl-2 text-xs leading-relaxed">
+                            <li>
+                                <strong>Sertakan konteks stimulus di kolom topik:</strong> Tuliskan misalnya: <em>"Fotosintesis dengan stimulus data tabel laju gelembung Hydrilla pada berbagai intensitas cahaya"</em> untuk merangsang penalaran berbasis data.
+                            </li>
+                            <li>
+                                <strong>Format Rumus Matematika / KaTeX:</strong> AI otomatis menyusun rumus dalam format LaTeX seperti <code>$E = mc^2$</code> atau <code>$\frac&#123;a&#125;&#123;b&#125;$</code> yang langsung ter-render cantik di naskah dan cetakan.
+                            </li>
+                            <li>
+                                <strong>Koreksi & Personalisasi:</strong> Butir soal hasil AI dapat langsung diedit di lembar kerja editor, ditambahkan gambar diagram atau tabel, maupun disimpan permanen ke Bank Soal.
+                            </li>
+                        </ul>
+                    </div>
+
+                    {/* Quick Action Navigation */}
+                    {navigate && (
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[var(--border-primary)]">
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                                Siap merancang butir soal dengan bantuan AI?
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => navigate('settings')}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--border-secondary)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-semibold transition-colors"
+                                >
+                                    <SettingsIcon className="text-xs" />
+                                    <span>Atur AI di Pengaturan</span>
+                                </button>
+                                <button
+                                    onClick={() => navigate('editor')}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[var(--radius-control)] bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs transition-colors"
+                                >
+                                    <StarsIcon className="text-xs" />
+                                    <span>Buka Editor Naskah</span>
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )
+        },
+        {
             id: 'smart-import',
             category: 'AI',
             title: 'Smart Import (Salin-Tempel dari Word & PDF)',
@@ -698,18 +945,161 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
             )
         },
         {
+            id: 'cloudflare-r2-d1-realtime',
+            category: 'CLOUD',
+            title: 'Sinkronisasi Realtime Cloudflare R2 + D1 (Multi-Perangkat)',
+            icon: LightningIcon,
+            badge: 'Realtime Sync',
+            badgeColor: 'bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-300 border border-orange-200 dark:border-orange-800',
+            readTime: '4 mnt baca',
+            summary: 'Sinkronisasi data naskah & Bank Soal lintas laptop/HP secara realtime menggunakan Cloudflare Worker, D1 (revisi instan), dan R2 (snapshot).',
+            keywords: ['cloudflare', 'r2', 'd1', 'realtime', 'worker', 'sync', 'sinkronisasi', 'multi perangkat', 'database', 'sql'],
+            actionLabel: 'Atur Cloudflare R2 + D1',
+            actionView: 'settings',
+            content: (navigate) => (
+                <div className="space-y-4 text-xs sm:text-sm">
+                    <p className="leading-relaxed">
+                        Integrasi <strong>Cloudflare R2 + D1</strong> memungkinkan sinkronisasi <strong>realtime</strong> antar-perangkat (misal laptop sekolah, PC rumah, dan HP/tablet) dengan biaya gratis dari paket Free Tier Cloudflare.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="p-3.5 rounded-[var(--radius-card)] border border-orange-200 dark:border-orange-800/60 bg-orange-50/40 dark:bg-orange-950/20 space-y-1">
+                            <span className="font-bold text-orange-800 dark:text-orange-300 block">Peran Cloudflare D1 (SQL Edge)</span>
+                            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                                Menyimpan nomor revisi (<code>v1, v2, v3...</code>), checksum, jumlah soal, dan riwayat perubahan sehingga aplikasi bisa mengecek pembaruan dalam ~20ms secara ringan.
+                            </p>
+                        </div>
+                        <div className="p-3.5 rounded-[var(--radius-card)] border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-1">
+                            <span className="font-bold text-amber-800 dark:text-amber-300 block">Peran Cloudflare R2 (Object Storage)</span>
+                            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                                Menyimpan snapshot lengkap naskah ujian, gambar ilustrasi, rumus, dan Bank Soal Anda secara aman tanpa biaya egress/unduh.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2.5">
+                        <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                            <span className="w-5 h-5 rounded-full bg-orange-600 text-white text-[11px] flex items-center justify-center font-extrabold">1</span>
+                            <span>Langkah Setup di Dashboard Cloudflare (Sekali Saja):</span>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] pl-7 leading-relaxed">
+                            <li>Login ke <strong>dash.cloudflare.com</strong>, buat <strong>R2 Bucket</strong> baru (contoh nama: <code>soalgenius-sync</code>).</li>
+                            <li>Masuk ke menu <strong>Workers &amp; Pages → D1 SQL Database</strong>, buat database D1 baru (contoh: <code>soalgenius-db</code>), lalu jalankan skema SQL di bawah pada tab Console D1.</li>
+                            <li>Buat <strong>Worker</strong> baru, salin kode Worker di bawah ke editor Worker, lalu klik <strong>Deploy</strong>.</li>
+                            <li>Masuk ke <strong>Settings → Bindings</strong> pada Worker Anda dan tambahkan:
+                                <ul className="list-disc list-inside pl-4 mt-1 space-y-0.5 text-xs">
+                                    <li><strong>D1 Database Binding:</strong> Variable name = <code>DB</code> → pilih <code>soalgenius-db</code>.</li>
+                                    <li><strong>R2 Bucket Binding:</strong> Variable name = <code>BUCKET</code> → pilih <code>soalgenius-sync</code>.</li>
+                                    <li><strong>Variable / Secret:</strong> Name = <code>SYNC_SECRET</code> → isi dengan token/sandi rahasia pilihan Anda.</li>
+                                </ul>
+                            </li>
+                        </ol>
+                    </div>
+
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
+                            <span>Skema SQL Cloudflare D1 (schema.sql):</span>
+                            <button
+                                onClick={() => handleCopy(CLOUDFLARE_D1_SCHEMA, 'cf-d1')}
+                                className="text-[var(--text-accent)] hover:underline inline-flex items-center gap-1"
+                            >
+                                {copiedIndex === 'cf-d1' ? <CheckIcon className="text-emerald-500" /> : <CopyIcon />}
+                                <span>{copiedIndex === 'cf-d1' ? 'Tersalin!' : 'Salin SQL D1'}</span>
+                            </button>
+                        </div>
+                        <pre className="p-3 rounded-[var(--radius-control)] bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-40">
+                            {CLOUDFLARE_D1_SCHEMA}
+                        </pre>
+                    </div>
+
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
+                            <span>Kode Cloudflare Worker (worker.js):</span>
+                            <button
+                                onClick={() => handleCopy(CLOUDFLARE_WORKER_SCRIPT, 'cf-worker')}
+                                className="text-[var(--text-accent)] hover:underline inline-flex items-center gap-1"
+                            >
+                                {copiedIndex === 'cf-worker' ? <CheckIcon className="text-emerald-500" /> : <CopyIcon />}
+                                <span>{copiedIndex === 'cf-worker' ? 'Tersalin!' : 'Salin Worker'}</span>
+                            </button>
+                        </div>
+                        <pre className="p-3 rounded-[var(--radius-control)] bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-48">
+                            {CLOUDFLARE_WORKER_SCRIPT}
+                        </pre>
+                    </div>
+
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
+                        <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                            <span className="w-5 h-5 rounded-full bg-orange-600 text-white text-[11px] flex items-center justify-center font-extrabold">2</span>
+                            <span>Menghubungkan di SoalGenius & Cara Kerja Realtime:</span>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] pl-7 leading-relaxed">
+                            <li>Buka menu <strong>Pengaturan → Tab Cloud → Cloudflare R2 + D1</strong>.</li>
+                            <li>Masukkan <strong>URL Worker</strong> (misal <code>https://soalgenius-sync.akun.workers.dev</code>), <strong>Token SYNC_SECRET</strong>, dan <strong>ID Workspace</strong> yang sama di setiap perangkat.</li>
+                            <li>Klik <strong>Uji Koneksi Worker</strong> lalu <strong>Simpan &amp; Hubungkan Cloudflare</strong>.</li>
+                            <li>Setiap kali Anda mengedit soal atau menambah Bank Soal, perubahan otomatis dikirim setelah 3 detik (Auto-Push) dan perangkat lain akan menerima pembaruan secara otomatis sesuai interval polling.</li>
+                        </ol>
+                    </div>
+                </div>
+            )
+        },
+        {
+            id: 'webdav-sync-guide',
+            category: 'CLOUD',
+            title: 'Sinkronisasi WebDAV (Nextcloud, OwnCloud, Koofr & NAS)',
+            icon: ServerIcon,
+            badge: 'Server Pribadi / Sekolah',
+            badgeColor: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800',
+            readTime: '3 mnt baca',
+            summary: 'Cadangkan dan sinkronkan seluruh naskah ke cloud sekolah atau NAS pribadi melalui protokol standar WebDAV dengan dukungan Proxy CORS.',
+            keywords: ['webdav', 'nextcloud', 'owncloud', 'koofr', 'synology', 'nas', 'cloud', 'cors', 'proxy', 'backup'],
+            actionLabel: 'Atur Koneksi WebDAV',
+            actionView: 'settings',
+            content: () => (
+                <div className="space-y-4 text-xs sm:text-sm">
+                    <p className="leading-relaxed">
+                        Jika sekolah atau pribadi Anda sudah memiliki layanan penyimpanan seperti <strong>Nextcloud, OwnCloud, Koofr, Box,</strong> atau <strong>Synology/QNAP NAS</strong>, Anda dapat langsung menyinkronkan arsip SoalGenius lewat protokol <strong>WebDAV</strong>.
+                    </p>
+
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
+                        <span className="font-bold text-[var(--text-primary)]">Langkah Menghubungkan WebDAV:</span>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] leading-relaxed">
+                            <li>Buka menu <strong>Pengaturan → Tab Cloud → WebDAV</strong>.</li>
+                            <li>Isi <strong>URL Folder Server WebDAV</strong>. Contoh format Nextcloud/OwnCloud:<br />
+                                <code className="inline-block mt-1 px-2 py-1 rounded bg-[var(--bg-primary)] border border-[var(--border-primary)] font-mono text-[11px]">
+                                    https://cloud.sekolah.id/remote.php/dav/files/username/SoalGenius
+                                </code>
+                            </li>
+                            <li>Masukkan <strong>Username</strong> dan <strong>Password / App Password</strong> (sangat disarankan membuat App Password khusus di pengaturan keamanan Nextcloud).</li>
+                            <li>Jika server WebDAV Anda tidak mengizinkan CORS browser, centang opsi <strong>Selalu gunakan Proxy Server SoalGenius</strong> (sistem juga otomatis mencoba proxy jika koneksi langsung terblokir CORS).</li>
+                            <li>Klik <strong>Uji Koneksi WebDAV</strong> lalu <strong>Simpan &amp; Hubungkan WebDAV</strong>.</li>
+                        </ol>
+                    </div>
+
+                    <div className="p-3 rounded-[var(--radius-control)] bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/60 text-xs text-[var(--text-secondary)] space-y-1">
+                        <span className="font-bold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
+                            <CheckIcon className="text-indigo-600" /> Sinkronisasi Otomatis & Deteksi Pembaruan
+                        </span>
+                        <p className="leading-relaxed">
+                            Saat opsi sinkronisasi otomatis aktif, setiap perubahan lokal akan diunggah ke berkas JSON WebDAV Anda. Saat Anda membuka aplikasi di laptop lain, SoalGenius mengecek timestamp berkas WebDAV dan menawarkan pengunduhan jika versi server lebih baru.
+                        </p>
+                    </div>
+                </div>
+            )
+        },
+        {
             id: 'dropbox-cloud',
             category: 'CLOUD',
-            title: 'Sinkronisasi Awan & Cadangan Dropbox',
+            title: 'Sinkronisasi Awan & Cadangan Dropbox (OAuth + QR Pairing)',
             icon: DropboxIcon,
             badge: 'Backup Nirkabel',
             badgeColor: 'bg-sky-100 dark:bg-sky-900/30 text-sky-600 dark:text-sky-300 border border-sky-200 dark:border-sky-800',
             readTime: '2 mnt baca',
-            summary: 'Hubungkan akun Dropbox pribadi untuk mencadangkan seluruh naskah ujian dan menyinkronkannya antar laptop/PC.',
-            keywords: ['dropbox', 'cloud', 'backup', 'cadangan', 'sinkron', 'sync', 'restore', 'tabrakan', 'conflict'],
+            summary: 'Hubungkan akun Dropbox pribadi untuk mencadangkan seluruh naskah ujian dan pairing cepat via QR Code antar laptop/HP.',
+            keywords: ['dropbox', 'cloud', 'backup', 'cadangan', 'sinkron', 'sync', 'restore', 'tabrakan', 'conflict', 'qr'],
             actionLabel: 'Buka Pengaturan Dropbox',
             actionView: 'settings',
-            content: (navigate) => (
+            content: () => (
                 <div className="space-y-4 text-xs sm:text-sm">
                     <p className="leading-relaxed">
                         Data naskah Anda tersimpan 100% aman di komputer lokal. Untuk kenyamanan bekerja bergantian antara laptop rumah dan komputer sekolah, Anda dapat mengaktifkan <strong>Sinkronisasi Dropbox</strong>.
@@ -718,9 +1108,9 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
                     <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
                         <span className="font-bold text-[var(--text-primary)]">Cara Menghubungkan:</span>
                         <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)] leading-relaxed">
-                            <li>Buka menu <strong>Pengaturan</strong> lalu pilih tab <strong>Penyimpanan Cloud (Dropbox)</strong>.</li>
-                            <li>Ikuti petunjuk untuk memasukkan App Key dan hubungkan akun Dropbox Anda (gratis).</li>
-                            <li>Setelah terhubung, naskah ujian akan otomatis dicadangkan saat Anda menyimpan dokumen.</li>
+                            <li>Buka menu <strong>Pengaturan → Tab Cloud → Dropbox</strong>.</li>
+                            <li>Masukkan App Key dan App Secret Dropbox Anda lalu hubungkan akun menggunakan kode otorisasi.</li>
+                            <li>Gunakan fitur <strong>Tampilkan Barcode QR Pairing</strong> untuk menghubungkan HP atau laptop kedua secara instan tanpa mengetik ulang kredensial.</li>
                         </ol>
                     </div>
 
@@ -731,6 +1121,36 @@ const GuideTab: React.FC<GuideTabProps> = ({ searchQuery = '', onClearSearch, on
                         <p className="text-amber-800 dark:text-amber-300 leading-relaxed">
                             Jika terdeteksi ada naskah yang lebih baru di cloud (misalnya setelah mengedit di laptop sekolah), aplikasi akan menampilkan peringatan untuk mengunduh versi terbaru agar tidak ada data yang tertimpa secara tidak sengaja.
                         </p>
+                    </div>
+                </div>
+            )
+        },
+        {
+            id: 'pwa-auto-update-guide',
+            category: 'CLOUD',
+            title: 'Mode Offline (PWA) & Pembaruan Aplikasi Otomatis',
+            icon: RedoIcon,
+            badge: 'Auto-Update PWA',
+            badgeColor: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
+            readTime: '2 mnt baca',
+            summary: 'Cara kerja pembaruan aplikasi otomatis bagi pengguna lama maupun PWA terinstal serta kesiapan mode tanpa internet.',
+            keywords: ['pwa', 'update', 'otomatis', 'auto update', 'offline', 'cache', 'service worker', 'versi baru', 'instal'],
+            actionLabel: 'Cek Pembaruan di Pengaturan',
+            actionView: 'settings',
+            content: () => (
+                <div className="space-y-4 text-xs sm:text-sm">
+                    <p className="leading-relaxed">
+                        SoalGenius menggunakan sistem <strong>PWA Auto-Updater</strong> agar pengguna lama (termasuk aplikasi yang sudah terinstal di Desktop, Android, maupun iOS) langsung menerima versi terbaru tanpa harus menghapus cache secara manual.
+                    </p>
+
+                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
+                        <span className="font-bold text-[var(--text-primary)]">Cara Kerja Pembaruan Otomatis:</span>
+                        <ul className="list-disc list-inside space-y-1.5 text-[var(--text-secondary)] leading-relaxed">
+                            <li><strong>Pengecekan Tanpa Cache:</strong> Setiap rilis membawa kode versi unik pada Service Worker dan <code>version.json</code> dengan header <code>no-cache</code>.</li>
+                            <li><strong>Deteksi Instan Saat Aplikasi Aktif:</strong> Saat online, aplikasi memeriksa pembaruan ketika pertama kali dibuka, saat tab/jendela PWA dibuka kembali, atau saat koneksi internet kembali pulih.</li>
+                            <li><strong>Aman Saat Mengedit Soal:</strong> Jika Anda sedang berada di halaman Editor, aplikasi tidak akan me-reload mendadak melainkan menampilkan dialog konfirmasi agar pekerjaan Anda tetap aman.</li>
+                            <li><strong>Cek Manual Kapan Saja:</strong> Anda dapat mengeklik tombol <strong>Periksa Pembaruan</strong> pada menu <strong>Pengaturan → Umum</strong> untuk memaksa pembaruan dan membersihkan cache lama.</li>
+                        </ul>
                     </div>
                 </div>
             )

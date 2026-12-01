@@ -31,6 +31,8 @@ export const TEMPLATE_PRESETS: TemplatePresetMeta[] = [
     settings: {
       templatePreset: 'kemendikbud',
       fontFamily: 'Liberation Sans',
+      headerFontFamily: 'Plus Jakarta Sans',
+      arabicFontFamily: 'Amiri',
       fontSize: 11,
       lineSpacing: 1.15,
       headerStyle: 'kemendikbud',
@@ -66,6 +68,8 @@ export const TEMPLATE_PRESETS: TemplatePresetMeta[] = [
     settings: {
       templatePreset: 'madrasah',
       fontFamily: 'Amiri',
+      headerFontFamily: 'inherit',
+      arabicFontFamily: 'Amiri',
       fontSize: 12,
       lineSpacing: 1.25,
       headerStyle: 'madrasah',
@@ -101,6 +105,8 @@ export const TEMPLATE_PRESETS: TemplatePresetMeta[] = [
     settings: {
       templatePreset: 'cambridge',
       fontFamily: 'Liberation Serif',
+      headerFontFamily: 'inherit',
+      arabicFontFamily: 'Amiri',
       fontSize: 11,
       lineSpacing: 1.15,
       headerStyle: 'cambridge',
@@ -136,6 +142,8 @@ export const TEMPLATE_PRESETS: TemplatePresetMeta[] = [
     settings: {
       templatePreset: 'standard',
       fontFamily: 'Liberation Serif',
+      headerFontFamily: 'inherit',
+      arabicFontFamily: 'Amiri',
       fontSize: 12,
       lineSpacing: 1.1,
       headerStyle: 'standard',
@@ -171,6 +179,8 @@ export const TEMPLATE_PRESETS: TemplatePresetMeta[] = [
     settings: {
       templatePreset: 'minimal',
       fontFamily: 'Liberation Sans',
+      headerFontFamily: 'inherit',
+      arabicFontFamily: 'Amiri',
       fontSize: 10.5,
       lineSpacing: 1.05,
       headerStyle: 'minimal',

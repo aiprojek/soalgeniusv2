@@ -3,20 +3,68 @@ import type { Exam, Settings } from '../types';
 import type { View } from '../App';
 import { getSettings, saveSettings, getAllExams, deleteExam, createBackupData, restoreBackupData } from '../lib/storage';
 import { getDropboxConfig, isDropboxConnected as checkDbxStatus, getDropboxAuthCodeUrl, exchangeAuthCodeForToken, clearDropboxToken, uploadToDropbox, downloadFromDropbox, getDropboxSpaceUsage, DropboxSpaceUsage, saveDropboxConfig, getDropboxToken, saveDropboxToken } from '../lib/dropbox';
-import { saveGeminiKey, getGeminiKey } from '../lib/gemini';
+import {
+    getWebDavConfig,
+    saveWebDavConfig,
+    clearWebDavConfig,
+    isWebDavConnected as checkWebDavStatus,
+    getLastWebDavSync,
+    testWebDavConnection,
+    uploadToWebDav,
+    downloadFromWebDav,
+} from '../lib/webdav';
+import {
+    getCloudflareConfig,
+    saveCloudflareConfig,
+    clearCloudflareConfig,
+    isCloudflareConnected as checkCloudflareStatus,
+    getCloudflareSyncState,
+    testCloudflareConnection,
+    pushToCloudflare,
+    pullFromCloudflare,
+    CLOUDFLARE_D1_SCHEMA,
+    CLOUDFLARE_WORKER_SCRIPT,
+    CloudflareSyncState,
+} from '../lib/cloudflareSync';
+import { BUILD_VERSION, getOfflineCacheName, forceCheckForAppUpdate } from '../lib/pwaUpdater';
+import { 
+    saveGeminiKey, 
+    getGeminiKey, 
+    saveOpenRouterKey, 
+    getOpenRouterKey, 
+    getOpenRouterModel, 
+    saveOpenRouterModel,
+    getDefaultAiProvider,
+    saveDefaultAiProvider,
+    AiProvider
+} from '../lib/aiService';
 import { generateDocx } from '../lib/docxGenerator';
 import { generateHtmlContent } from '../lib/htmlGenerator';
 import { TEMPLATE_PRESETS, applyPresetToSettings, TemplatePresetMeta } from '../lib/templatePresets';
+import {
+    getSerifFontOptions,
+    getSansFontOptions,
+    getMonoFontOptions,
+    getArabicFontOptions,
+    getFontOption,
+    getEffectiveHeaderFontId,
+    getEffectiveArabicFontId,
+    getCssFontStack,
+    ensureDocumentFontsLoaded,
+    buildGoogleFontsUrl,
+    normalizeFontId,
+} from '../lib/fonts';
 import { useToast } from '../contexts/ToastContext';
 import { useModal } from '../contexts/ModalContext';
 import { useTheme } from '../contexts/ThemeContext';
+import OpenRouterModelModal from '../components/OpenRouterModelModal';
 import { 
     PlusIcon, TrashIcon, DropboxIcon, CloudUploadIcon, CloudDownloadIcon, 
     CheckIcon, SettingsIcon, CardTextIcon, PrinterIcon, 
     HddIcon, DownloadIcon, SearchIcon, BackupIcon, RestoreIcon, StarsIcon, RobotIcon, WordIcon, FileCodeIcon, InfoIcon,
     QrCodeIcon, ScanIcon, CopyIcon, CloseIcon,
     PaletteIcon, MortarboardIcon, MoonStarsIcon, GlobeIcon, BuildingIcon, TreeIcon, SparklesIcon,
-    EyeIcon, ShieldCheckIcon
+    EyeIcon, ShieldCheckIcon, ServerIcon, LightningIcon, RedoIcon, CloudCheckIcon
 } from '../components/Icons';
 
 export type SettingsTab = 'template' | 'general' | 'header' | 'format' | 'ai' | 'cloud' | 'storage';
@@ -40,10 +88,52 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
     const [isSaving, setIsSaving] = useState(false);
     const [offlineStatus, setOfflineStatus] = useState<'checking' | 'ready' | 'not_ready'>('checking');
     const [isRefreshingOfflineCache, setIsRefreshingOfflineCache] = useState(false);
+    const [isCheckingAppUpdate, setIsCheckingAppUpdate] = useState(false);
     
     // AI Settings
+    const [defaultAiProvider, setDefaultAiProvider] = useState<AiProvider>('pollinations');
     const [geminiApiKey, setGeminiApiKey] = useState('');
     const [showApiKey, setShowApiKey] = useState(false);
+    const [openRouterApiKey, setOpenRouterApiKey] = useState('');
+    const [showOpenRouterApiKey, setShowOpenRouterApiKey] = useState(false);
+    const [openRouterModel, setOpenRouterModel] = useState('google/gemini-2.0-flash-exp:free');
+    const [isModelModalOpen, setIsModelModalOpen] = useState(false);
+
+    // Cloud Provider Tab
+    const [cloudProviderTab, setCloudProviderTab] = useState<'cloudflare' | 'webdav' | 'dropbox'>(() => {
+        if (checkCloudflareStatus()) return 'cloudflare';
+        if (checkWebDavStatus()) return 'webdav';
+        if (checkDbxStatus()) return 'dropbox';
+        return 'cloudflare';
+    });
+
+    // Cloudflare R2 + D1 Realtime Sync States
+    const [cfWorkerUrl, setCfWorkerUrl] = useState('');
+    const [cfAuthToken, setCfAuthToken] = useState('');
+    const [showCfToken, setShowCfToken] = useState(false);
+    const [cfWorkspaceId, setCfWorkspaceId] = useState('default');
+    const [cfDeviceName, setCfDeviceName] = useState('Perangkat Guru');
+    const [cfRealtimeEnabled, setCfRealtimeEnabled] = useState(true);
+    const [cfPollIntervalSec, setCfPollIntervalSec] = useState(15);
+    const [isCfConnected, setIsCfConnected] = useState(false);
+    const [cfSyncState, setCfSyncState] = useState<CloudflareSyncState>(() => getCloudflareSyncState());
+    const [isCfTesting, setIsCfTesting] = useState(false);
+    const [isCfSyncing, setIsCfSyncing] = useState(false);
+    const [showCfDeployGuide, setShowCfDeployGuide] = useState(false);
+    const [cfCopiedTag, setCfCopiedTag] = useState<string | null>(null);
+
+    // WebDAV Sync States
+    const [webdavUrl, setWebdavUrl] = useState('');
+    const [webdavUser, setWebdavUser] = useState('');
+    const [webdavPass, setWebdavPass] = useState('');
+    const [showWebdavPass, setShowWebdavPass] = useState(false);
+    const [webdavFilename, setWebdavFilename] = useState('soalgenius_backup.json');
+    const [webdavAutoSync, setWebdavAutoSync] = useState(true);
+    const [webdavUseProxy, setWebdavUseProxy] = useState(false);
+    const [isWebdavConnected, setIsWebdavConnected] = useState(false);
+    const [webdavLastSync, setWebdavLastSync] = useState<string | null>(null);
+    const [isWebdavTesting, setIsWebdavTesting] = useState(false);
+    const [isWebdavSyncing, setIsWebdavSyncing] = useState(false);
 
     // Dropbox States
     const [dropboxAppKey, setDropboxAppKey] = useState('');
@@ -87,9 +177,40 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
             const data = await getSettings();
             setSettings(data);
             
-            // Load AI Key
+            // Load AI Key & Default Provider
+            const savedDefaultAi = getDefaultAiProvider();
+            setDefaultAiProvider(savedDefaultAi);
+
             const savedKey = getGeminiKey();
             if(savedKey) setGeminiApiKey(savedKey);
+
+            const savedOrKey = getOpenRouterKey();
+            if (savedOrKey) setOpenRouterApiKey(savedOrKey);
+
+            const savedOrModel = getOpenRouterModel();
+            if (savedOrModel) setOpenRouterModel(savedOrModel);
+
+            // Load Cloudflare R2 + D1 state
+            const cfCfg = getCloudflareConfig();
+            setCfWorkerUrl(cfCfg.workerUrl);
+            setCfAuthToken(cfCfg.authToken);
+            setCfWorkspaceId(cfCfg.workspaceId);
+            setCfDeviceName(cfCfg.deviceName);
+            setCfRealtimeEnabled(cfCfg.realtimeEnabled);
+            setCfPollIntervalSec(cfCfg.pollIntervalSec);
+            setIsCfConnected(checkCloudflareStatus());
+            setCfSyncState(getCloudflareSyncState());
+
+            // Load WebDAV state
+            const davCfg = getWebDavConfig();
+            setWebdavUrl(davCfg.serverUrl);
+            setWebdavUser(davCfg.username);
+            setWebdavPass(davCfg.password);
+            setWebdavFilename(davCfg.remoteFileName);
+            setWebdavAutoSync(davCfg.autoSync);
+            setWebdavUseProxy(davCfg.useProxy);
+            setIsWebdavConnected(checkWebDavStatus());
+            setWebdavLastSync(getLastWebDavSync());
 
             // Load Dropbox state
             const config = getDropboxConfig();
@@ -100,7 +221,25 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         loadSettings();
     }, []);
 
-    const OFFLINE_CACHE_NAME = 'soalgenius-cache-v11-offline-first';
+    useEffect(() => {
+        const handleCloudPulled = () => {
+            setCfSyncState(getCloudflareSyncState());
+            setWebdavLastSync(getLastWebDavSync());
+        };
+        window.addEventListener('soalgenius:cloud-pulled', handleCloudPulled);
+        return () => window.removeEventListener('soalgenius:cloud-pulled', handleCloudPulled);
+    }, []);
+
+    // Load active Google Fonts into document head for live typography preview in Settings
+    useEffect(() => {
+        if (!settings) return;
+        if (activeTab !== 'format' && activeTab !== 'header') return;
+        const headerFontId = getEffectiveHeaderFontId(settings);
+        const arabicFontId = getEffectiveArabicFontId(settings);
+        ensureDocumentFontsLoaded([settings.fontFamily, headerFontId, arabicFontId]);
+    }, [activeTab, settings?.fontFamily, settings?.headerFontFamily, settings?.arabicFontFamily]);
+
+    const OFFLINE_CACHE_NAME = getOfflineCacheName();
 
     const checkOfflineStatus = useCallback(async () => {
         if (!('caches' in window)) {
@@ -109,7 +248,13 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         }
 
         try {
-            const cache = await caches.open(OFFLINE_CACHE_NAME);
+            const allCacheKeys = await caches.keys();
+            const targetCacheName =
+                allCacheKeys.find((name) => name === OFFLINE_CACHE_NAME) ||
+                allCacheKeys.find((name) => name.startsWith('soalgenius-cache-')) ||
+                OFFLINE_CACHE_NAME;
+
+            const cache = await caches.open(targetCacheName);
             const keys = await cache.keys();
             const hasIndex = (await cache.match('./index.html')) || 
                              (await cache.match('/index.html')) || 
@@ -123,7 +268,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
             console.warn('Failed to check offline status:', error);
             setOfflineStatus('not_ready');
         }
-    }, []);
+    }, [OFFLINE_CACHE_NAME]);
 
     useEffect(() => {
         if (activeTab === 'general') {
@@ -193,8 +338,11 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         setIsSaving(true);
         try {
             await saveSettings(settings);
-            // Save API Key separately
+            // Save API Keys, Model & Default Provider separately
+            saveDefaultAiProvider(defaultAiProvider);
             saveGeminiKey(geminiApiKey);
+            saveOpenRouterKey(openRouterApiKey);
+            saveOpenRouterModel(openRouterModel);
             addToast('Pengaturan berhasil disimpan.', 'success');
         } catch (error: any) {
             addToast('Gagal menyimpan pengaturan.', 'error');
@@ -266,6 +414,17 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                 window.location.origin + '/index.html',
                 window.location.href,
             ]);
+
+            if (settings) {
+                const activeFontHref = buildGoogleFontsUrl([
+                    settings.fontFamily,
+                    getEffectiveHeaderFontId(settings),
+                    getEffectiveArabicFontId(settings),
+                ]);
+                if (activeFontHref) {
+                    urlsToCache.add(activeFontHref);
+                }
+            }
 
             // Ambil dari script dan link stylesheet yang aktif
             document.querySelectorAll('script[src], link[rel="stylesheet"], link[rel="icon"]').forEach((el) => {
@@ -339,12 +498,13 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
             // 3. Daftarkan dan kirim instruksi ke Service Worker
             if ('serviceWorker' in navigator) {
                 try {
-                    const reg = await navigator.serviceWorker.register('./sw.js');
+                    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
                     if (reg.update) {
                         reg.update().catch(() => {});
                     }
-                    if (navigator.serviceWorker.controller) {
-                        navigator.serviceWorker.controller.postMessage({
+                    const targetSw = navigator.serviceWorker.controller || reg.active;
+                    if (targetSw) {
+                        targetSw.postMessage({
                             type: 'CACHE_URLS',
                             urls: allUrls,
                         });
@@ -362,7 +522,30 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         } finally {
             setIsRefreshingOfflineCache(false);
         }
-    }, [addToast, checkOfflineStatus]);
+    }, [OFFLINE_CACHE_NAME, addToast, checkOfflineStatus, settings]);
+
+    const handleCheckAppUpdate = useCallback(async () => {
+        setIsCheckingAppUpdate(true);
+        try {
+            const res = await forceCheckForAppUpdate();
+            if (res.status === 'updated') {
+                addToast(
+                    res.remoteVersion
+                        ? `Versi baru (${res.remoteVersion}) ditemukan! Memuat ulang aplikasi...`
+                        : 'Pembaruan ditemukan! Memuat ulang aplikasi...',
+                    'success'
+                );
+            } else if (res.status === 'preview') {
+                addToast('Pembaruan PWA otomatis aktif pada versi terpublikasi / PWA terinstal.', 'info');
+            } else if (res.status === 'offline') {
+                addToast('Tidak ada koneksi internet untuk memeriksa pembaruan.', 'error');
+            } else {
+                addToast(`Aplikasi sudah menggunakan versi terbaru (${res.currentVersion}).`, 'success');
+            }
+        } finally {
+            setIsCheckingAppUpdate(false);
+        }
+    }, [addToast]);
     
     // --- Local Backup & Restore ---
     const handleLocalBackup = useCallback(async () => {
@@ -470,6 +653,216 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         }
     }, [settings, addToast, showDonationPrompt]);
 
+    // --- Cloudflare R2 + D1 Realtime Handlers ---
+    const handleSaveCloudflare = () => {
+        if (!cfWorkerUrl.trim() || !cfAuthToken.trim()) {
+            addToast('URL Cloudflare Worker dan Token SYNC_SECRET wajib diisi.', 'error');
+            return;
+        }
+        const saved = saveCloudflareConfig({
+            workerUrl: cfWorkerUrl,
+            authToken: cfAuthToken,
+            workspaceId: cfWorkspaceId,
+            deviceName: cfDeviceName,
+            realtimeEnabled: cfRealtimeEnabled,
+            pollIntervalSec: cfPollIntervalSec,
+        });
+        setCfWorkerUrl(saved.workerUrl);
+        setCfWorkspaceId(saved.workspaceId);
+        setCfDeviceName(saved.deviceName);
+        setCfPollIntervalSec(saved.pollIntervalSec);
+        setIsCfConnected(checkCloudflareStatus());
+        window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
+        addToast('Konfigurasi Cloudflare R2 + D1 disimpan!', 'success');
+    };
+
+    const handleTestCloudflare = async () => {
+        if (!cfWorkerUrl.trim() || !cfAuthToken.trim()) {
+            addToast('Isi URL Worker dan Token SYNC_SECRET terlebih dahulu.', 'error');
+            return;
+        }
+        setIsCfTesting(true);
+        try {
+            const cfg = saveCloudflareConfig({
+                workerUrl: cfWorkerUrl,
+                authToken: cfAuthToken,
+                workspaceId: cfWorkspaceId,
+                deviceName: cfDeviceName,
+                realtimeEnabled: cfRealtimeEnabled,
+                pollIntervalSec: cfPollIntervalSec,
+            });
+            setIsCfConnected(checkCloudflareStatus());
+            window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
+            const result = await testCloudflareConnection(cfg);
+            addToast(result.message, 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Gagal menguji koneksi Cloudflare R2 + D1.', 'error');
+        } finally {
+            setIsCfTesting(false);
+        }
+    };
+
+    const handlePushCloudflare = async () => {
+        setIsCfSyncing(true);
+        try {
+            handleSaveCloudflare();
+            const res = await pushToCloudflare(true);
+            setCfSyncState(getCloudflareSyncState());
+            addToast(`Berhasil sinkronisasi push ke Cloudflare R2 + D1 (Revisi v${res.revision}).`, 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Gagal push ke Cloudflare R2 + D1.', 'error');
+        } finally {
+            setIsCfSyncing(false);
+        }
+    };
+
+    const handlePullCloudflare = () => {
+        showConfirm({
+            title: "Tarik Data dari Cloudflare R2 + D1",
+            content: "Data naskah lokal akan disinkronkan dan diperbarui sesuai snapshot terbaru di Cloudflare R2. Lanjutkan?",
+            confirmVariant: 'danger',
+            confirmLabel: 'Unduh & Sinkronkan',
+            onConfirm: async () => {
+                setIsCfSyncing(true);
+                try {
+                    const res = await pullFromCloudflare();
+                    setCfSyncState(getCloudflareSyncState());
+                    addToast(`Berhasil memulihkan data dari Cloudflare (Revisi v${res.revision}).`, 'success');
+                } catch (err: any) {
+                    addToast(err?.message || 'Gagal mengambil data dari Cloudflare.', 'error');
+                } finally {
+                    setIsCfSyncing(false);
+                }
+            }
+        });
+    };
+
+    const handleDisconnectCloudflare = () => {
+        showConfirm({
+            title: "Putuskan Cloudflare R2 + D1",
+            content: "Kredensial koneksi Cloudflare akan dihapus dari browser ini. Data di R2 dan D1 tetap aman.",
+            confirmVariant: 'danger',
+            confirmLabel: 'Putuskan',
+            onConfirm: () => {
+                clearCloudflareConfig();
+                setCfWorkerUrl('');
+                setCfAuthToken('');
+                setIsCfConnected(false);
+                setCfSyncState(getCloudflareSyncState());
+                window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
+                addToast('Koneksi Cloudflare R2 + D1 diputuskan.', 'info');
+            }
+        });
+    };
+
+    const handleCopyCfCode = (text: string, tag: string) => {
+        navigator.clipboard.writeText(text);
+        setCfCopiedTag(tag);
+        addToast('Kode berhasil disalin ke clipboard!', 'success');
+        setTimeout(() => setCfCopiedTag(null), 2000);
+    };
+
+    // --- WebDAV Handlers ---
+    const handleSaveWebDav = () => {
+        if (!webdavUrl.trim() || !webdavUser.trim()) {
+            addToast('URL Server WebDAV dan Username wajib diisi.', 'error');
+            return;
+        }
+        const saved = saveWebDavConfig({
+            serverUrl: webdavUrl,
+            username: webdavUser,
+            password: webdavPass,
+            remoteFileName: webdavFilename,
+            autoSync: webdavAutoSync,
+            useProxy: webdavUseProxy,
+        });
+        setWebdavUrl(saved.serverUrl);
+        setWebdavFilename(saved.remoteFileName);
+        setIsWebdavConnected(checkWebDavStatus());
+        window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
+        addToast('Konfigurasi WebDAV disimpan!', 'success');
+    };
+
+    const handleTestWebDav = async () => {
+        if (!webdavUrl.trim() || !webdavUser.trim()) {
+            addToast('Isi URL WebDAV dan Username terlebih dahulu.', 'error');
+            return;
+        }
+        setIsWebdavTesting(true);
+        try {
+            const cfg = saveWebDavConfig({
+                serverUrl: webdavUrl,
+                username: webdavUser,
+                password: webdavPass,
+                remoteFileName: webdavFilename,
+                autoSync: webdavAutoSync,
+                useProxy: webdavUseProxy,
+            });
+            setIsWebdavConnected(checkWebDavStatus());
+            window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
+            const res = await testWebDavConnection(cfg);
+            addToast(res.message, 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Koneksi WebDAV gagal.', 'error');
+        } finally {
+            setIsWebdavTesting(false);
+        }
+    };
+
+    const handleUploadWebDav = async () => {
+        setIsWebdavSyncing(true);
+        try {
+            handleSaveWebDav();
+            const res = await uploadToWebDav();
+            setWebdavLastSync(res.syncedAt);
+            addToast('Data berhasil diunggah ke server WebDAV!', 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Gagal mengunggah ke WebDAV.', 'error');
+        } finally {
+            setIsWebdavSyncing(false);
+        }
+    };
+
+    const handleDownloadWebDav = () => {
+        showConfirm({
+            title: "Pulihkan Backup dari WebDAV",
+            content: "Peringatan: Data lokal saat ini akan DITIMPA dengan berkas backup dari server WebDAV Anda. Lanjutkan?",
+            confirmVariant: 'danger',
+            confirmLabel: 'Unduh & Timpa',
+            onConfirm: async () => {
+                setIsWebdavSyncing(true);
+                try {
+                    const res = await downloadFromWebDav();
+                    setWebdavLastSync(res.syncedAt);
+                    addToast('Data berhasil dipulihkan dari WebDAV!', 'success');
+                } catch (err: any) {
+                    addToast(err?.message || 'Gagal mengunduh dari WebDAV.', 'error');
+                } finally {
+                    setIsWebdavSyncing(false);
+                }
+            }
+        });
+    };
+
+    const handleDisconnectWebDav = () => {
+        showConfirm({
+            title: "Putuskan WebDAV",
+            content: "Pengaturan WebDAV akan dihapus dari perangkat ini. Berkas backup di server WebDAV Anda tidak akan terhapus.",
+            confirmVariant: 'danger',
+            confirmLabel: 'Putuskan',
+            onConfirm: () => {
+                clearWebDavConfig();
+                setWebdavUrl('');
+                setWebdavUser('');
+                setWebdavPass('');
+                setIsWebdavConnected(false);
+                setWebdavLastSync(null);
+                window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
+                addToast('Koneksi WebDAV diputuskan.', 'info');
+            }
+        });
+    };
+
     // --- Dropbox Handlers ---
     const handleGetAuthCode = () => {
         if (!dropboxAppKey) {
@@ -488,6 +881,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         try {
             await exchangeAuthCodeForToken(dropboxAuthCode, dropboxAppKey, dropboxAppSecret);
             setIsDropboxConnected(true);
+            window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
             
             const shouldAutoSync = sessionStorage.getItem('soalgenius_auto_restore');
             if (shouldAutoSync === '1') {
@@ -518,6 +912,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                 setIsDropboxConnected(false);
                 setDropboxUsage(null);
                 setShowPairingHost(false);
+                window.dispatchEvent(new CustomEvent('soalgenius:cloud-config-changed'));
                 addToast('Akun Dropbox diputuskan.', 'success');
             }
         });
@@ -811,8 +1206,8 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
         { id: 'general', label: 'Tampilan & Offline', sublabel: 'Mode tema & cache browser', icon: SettingsIcon },
         { id: 'header', label: 'Kop Surat', sublabel: 'Identitas sekolah & logo naskah', icon: CardTextIcon },
         { id: 'format', label: 'Kertas & Tipografi', sublabel: 'Ukuran kertas, font & spasi', icon: PrinterIcon },
-        { id: 'ai', label: 'AI Gemini', sublabel: 'Model generatif & API Key', icon: StarsIcon },
-        { id: 'cloud', label: 'Cloud Dropbox', sublabel: 'Sinkron & pairing perangkat', icon: DropboxIcon },
+        { id: 'ai', label: 'AI', sublabel: 'Penyedia model & integrasi API', icon: StarsIcon },
+        { id: 'cloud', label: 'Sinkronisasi Cloud', sublabel: 'Cloudflare R2+D1, WebDAV & Dropbox', icon: CloudCheckIcon },
         { id: 'storage', label: 'Manajemen Data', sublabel: 'Backup, restore & arsip', icon: HddIcon },
     ];
 
@@ -1016,14 +1411,14 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
 
                                             <button
                                                 onClick={() => handleApplyPreset(preset.id)}
-                                                disabled={isCurrent}
+                                                disabled={isCurrent && !presetIncludeHeader}
                                                 className={`w-full py-2 px-3 rounded-[var(--radius-control)] text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
-                                                    isCurrent
+                                                    isCurrent && !presetIncludeHeader
                                                         ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 cursor-default font-bold'
                                                         : 'bg-[var(--bg-tertiary)] hover:bg-[var(--bg-accent)] text-[var(--text-primary)] hover:text-[var(--text-on-accent)] border border-[var(--border-secondary)] shadow-xs'
                                                 }`}
                                             >
-                                                {isCurrent ? (
+                                                {isCurrent && !presetIncludeHeader ? (
                                                     <>
                                                         <CheckIcon />
                                                         <span>Template Sedang Digunakan</span>
@@ -1031,7 +1426,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                                 ) : (
                                                     <>
                                                         <SparklesIcon />
-                                                        <span>Terapkan Gaya {preset.name}</span>
+                                                        <span>{isCurrent ? `Perbarui Kop ${preset.name}` : `Terapkan Gaya ${preset.name}`}</span>
                                                     </>
                                                 )}
                                             </button>
@@ -1058,7 +1453,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                         <label className="flex items-start gap-2.5 cursor-pointer">
                                             <input
                                                 type="checkbox"
-                                                checked={settings.showBasmalah ?? false}
+                                                checked={settings.showBasmalah ?? (settings.templatePreset === 'madrasah')}
                                                 onChange={(e) => updateSettings(s => ({ ...s, showBasmalah: e.target.checked }))}
                                                 className="mt-0.5 rounded border-[var(--border-secondary)] text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
                                             />
@@ -1071,7 +1466,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                         <label className="flex items-start gap-2.5 cursor-pointer">
                                             <input
                                                 type="checkbox"
-                                                checked={settings.showHamdalah ?? false}
+                                                checked={settings.showHamdalah ?? (settings.templatePreset === 'madrasah')}
                                                 onChange={(e) => updateSettings(s => ({ ...s, showHamdalah: e.target.checked }))}
                                                 className="mt-0.5 rounded border-[var(--border-secondary)] text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
                                             />
@@ -1086,7 +1481,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                                 Penomoran Pilihan Ganda Arab
                                             </label>
                                             <select
-                                                value={settings.arabicOptionStyle || 'latin'}
+                                                value={settings.arabicOptionStyle ?? (settings.templatePreset === 'madrasah' ? 'hijaiyah' : 'latin')}
                                                 onChange={(e) => updateSettings(s => ({ ...s, arabicOptionStyle: e.target.value as 'latin' | 'hijaiyah' }))}
                                                 className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
                                             >
@@ -1106,7 +1501,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                         <label className="flex items-start gap-2.5 cursor-pointer">
                                             <input
                                                 type="checkbox"
-                                                checked={settings.showPointsBadge ?? false}
+                                                checked={settings.showPointsBadge ?? (settings.templatePreset === 'cambridge')}
                                                 onChange={(e) => updateSettings(s => ({ ...s, showPointsBadge: e.target.checked }))}
                                                 className="mt-0.5 rounded border-[var(--border-secondary)] text-purple-600 focus:ring-purple-500 w-4 h-4 cursor-pointer"
                                             />
@@ -1118,10 +1513,27 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
 
                                         <div>
                                             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                                                Gaya Identitas Siswa / Header
+                                            </label>
+                                            <select
+                                                value={settings.headerStyle ?? (settings.templatePreset || 'standard')}
+                                                onChange={(e) => updateSettings(s => ({ ...s, headerStyle: e.target.value as any }))}
+                                                className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
+                                            >
+                                                <option value="standard">Standar Dinas (Tabel + Kotak Nilai)</option>
+                                                <option value="kemendikbud">Kurikulum Merdeka (Kartu Modern)</option>
+                                                <option value="madrasah">Madrasah / Kemenag (Arab Ready)</option>
+                                                <option value="cambridge">Cambridge (Candidate & Centre Box)</option>
+                                                <option value="minimal">Eco-Compact (1 Baris Hemat Kertas)</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                                                 Gaya Kotak Stimulus / Wacana Literasi
                                             </label>
                                             <select
-                                                value={settings.stimulusStyle || 'modern_card'}
+                                                value={settings.stimulusStyle ?? (settings.templatePreset === 'kemendikbud' ? 'modern_card' : settings.templatePreset === 'minimal' ? 'minimal' : 'bordered')}
                                                 onChange={(e) => updateSettings(s => ({ ...s, stimulusStyle: e.target.value as any }))}
                                                 className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
                                             >
@@ -1136,7 +1548,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                                 Gaya Garis Pembatas Kop Surat
                                             </label>
                                             <select
-                                                value={settings.dividerStyle || 'modern'}
+                                                value={settings.dividerStyle ?? (settings.templatePreset === 'kemendikbud' ? 'modern' : settings.templatePreset === 'cambridge' || settings.templatePreset === 'minimal' ? 'solid' : 'double')}
                                                 onChange={(e) => updateSettings(s => ({ ...s, dividerStyle: e.target.value as any }))}
                                                 className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
                                             >
@@ -1144,6 +1556,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                                 <option value="double">Garis Ganda Dinas Tebal-Tipis (Double Rule)</option>
                                                 <option value="solid">Garis Tunggal Tegas (Single Solid)</option>
                                                 <option value="dashed">Garis Putus-Putus (Dashed)</option>
+                                                <option value="none">Tanpa Garis Pembatas</option>
                                             </select>
                                         </div>
                                     </div>
@@ -1168,30 +1581,33 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                 </p>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                                 <button
                                     type="button"
                                     onClick={() => setTheme('system')}
-                                    className={`p-4 rounded-[var(--radius-card)] border text-left transition-all flex items-center justify-between ${
+                                    className={`flex items-center justify-between p-2.5 sm:px-3.5 sm:py-3 rounded-[var(--radius-control)] border text-left transition-all ${
                                         theme === 'system'
-                                            ? 'border-[var(--bg-accent)] bg-blue-50/40 dark:bg-blue-950/20 shadow-xs ring-1 ring-[var(--bg-accent)]'
-                                            : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-[var(--border-secondary)]'
+                                            ? 'border-[var(--bg-accent)] bg-blue-50/70 dark:bg-blue-950/30 shadow-xs ring-1 ring-[var(--bg-accent)]'
+                                            : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-secondary)]'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-3">
-                                        <div className="w-9 h-9 rounded-[var(--radius-control)] bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 border border-teal-200 dark:border-teal-800 flex items-center justify-center font-bold">
-                                            <i className="bi bi-display text-base"></i>
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                            theme === 'system'
+                                                ? 'bg-blue-600 text-white shadow-xs'
+                                                : 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                                        }`}>
+                                            <i className="bi bi-display text-sm font-bold"></i>
                                         </div>
-                                        <div>
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                                <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">Otomatis (Sistem)</h4>
-                                                {theme === 'system' && (
-                                                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-primary)]">
-                                                        {resolvedTheme === 'dark' ? 'Gelap' : 'Terang'}
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <p className="text-xs text-[var(--text-secondary)]">Mengikuti tema OS (otomatis menyesuaikan terang/gelap).</p>
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                                                Otomatis
+                                            </span>
+                                            {theme === 'system' && (
+                                                <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-primary)]">
+                                                    {resolvedTheme === 'dark' ? 'Gelap' : 'Terang'}
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                     {theme === 'system' && (
@@ -1204,20 +1620,23 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                 <button
                                     type="button"
                                     onClick={() => setTheme('light')}
-                                    className={`p-4 rounded-[var(--radius-card)] border text-left transition-all flex items-center justify-between ${
+                                    className={`flex items-center justify-between p-2.5 sm:px-3.5 sm:py-3 rounded-[var(--radius-control)] border text-left transition-all ${
                                         theme === 'light'
-                                            ? 'border-[var(--bg-accent)] bg-blue-50/40 dark:bg-blue-950/20 shadow-xs ring-1 ring-[var(--bg-accent)]'
-                                            : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-[var(--border-secondary)]'
+                                            ? 'border-[var(--bg-accent)] bg-blue-50/70 dark:bg-blue-950/30 shadow-xs ring-1 ring-[var(--bg-accent)]'
+                                            : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-secondary)]'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-3">
-                                        <div className="w-9 h-9 rounded-[var(--radius-control)] bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800 flex items-center justify-center font-bold">
-                                            <i className="bi bi-sun-fill text-lg"></i>
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                            theme === 'light'
+                                                ? 'bg-amber-500 text-white shadow-xs'
+                                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                                        }`}>
+                                            <i className="bi bi-sun-fill text-sm"></i>
                                         </div>
-                                        <div>
-                                            <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">Mode Terang (Light)</h4>
-                                            <p className="text-xs text-[var(--text-secondary)]">Kontras tinggi, cocok di siang hari atau saat mencetak.</p>
-                                        </div>
+                                        <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                                            Mode Terang
+                                        </span>
                                     </div>
                                     {theme === 'light' && (
                                         <span className="w-5 h-5 rounded-full bg-[var(--bg-accent)] text-white flex items-center justify-center text-xs shrink-0 ml-2">
@@ -1229,20 +1648,23 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                 <button
                                     type="button"
                                     onClick={() => setTheme('dark')}
-                                    className={`p-4 rounded-[var(--radius-card)] border text-left transition-all flex items-center justify-between ${
+                                    className={`flex items-center justify-between p-2.5 sm:px-3.5 sm:py-3 rounded-[var(--radius-control)] border text-left transition-all ${
                                         theme === 'dark'
-                                            ? 'border-[var(--bg-accent)] bg-blue-50/40 dark:bg-blue-950/20 shadow-xs ring-1 ring-[var(--bg-accent)]'
-                                            : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-[var(--border-secondary)]'
+                                            ? 'border-[var(--bg-accent)] bg-blue-50/70 dark:bg-blue-950/30 shadow-xs ring-1 ring-[var(--bg-accent)]'
+                                            : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-secondary)]'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-3">
-                                        <div className="w-9 h-9 rounded-[var(--radius-control)] bg-indigo-900/40 text-indigo-300 border border-indigo-700 flex items-center justify-center font-bold">
-                                            <i className="bi bi-moon-stars-fill text-base"></i>
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                            theme === 'dark'
+                                                ? 'bg-indigo-600 text-white shadow-xs'
+                                                : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800'
+                                        }`}>
+                                            <i className="bi bi-moon-stars-fill text-sm"></i>
                                         </div>
-                                        <div>
-                                            <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">Mode Gelap (Dark)</h4>
-                                            <p className="text-xs text-[var(--text-secondary)]">Nyaman untuk mata saat bekerja di ruangan redup.</p>
-                                        </div>
+                                        <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                                            Mode Gelap
+                                        </span>
                                     </div>
                                     {theme === 'dark' && (
                                         <span className="w-5 h-5 rounded-full bg-[var(--bg-accent)] text-white flex items-center justify-center text-xs shrink-0 ml-2">
@@ -1253,20 +1675,25 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                             </div>
                         </div>
 
-                        {/* Offline Mode & Cache Section */}
+                        {/* Offline Mode, PWA Cache & Auto-Update Section */}
                         <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-4">
-                            <div className="border-b border-[var(--border-primary)] pb-3">
-                                <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-                                    <ShieldCheckIcon className="text-emerald-600 dark:text-emerald-400" />
-                                    <span>Kesiapan Mode Offline (PWA & Cache)</span>
-                                </h3>
-                                <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-                                    SoalGenius dirancang dengan arsitektur Offline-First. Seluruh pustaka editor dan cetak dapat dijalankan tanpa internet.
-                                </p>
+                            <div className="border-b border-[var(--border-primary)] pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                <div>
+                                    <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+                                        <ShieldCheckIcon className="text-emerald-600 dark:text-emerald-400" />
+                                        <span>Mode Offline & Pembaruan Otomatis (PWA)</span>
+                                    </h3>
+                                    <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+                                        SoalGenius memperbarui cache PWA secara otomatis setiap kali versi baru dirilis, bahkan bagi aplikasi yang sudah terinstal.
+                                    </p>
+                                </div>
+                                <span className="self-start sm:self-center text-[11px] font-mono font-bold px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] border border-[var(--border-primary)] text-[var(--text-secondary)]">
+                                    {BUILD_VERSION ? `Build ${BUILD_VERSION}` : 'Mode Dev'}
+                                </span>
                             </div>
 
                             <div className="space-y-4">
-                                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)]">
+                                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)]">
                                     <div className="space-y-1.5">
                                         <span className="text-xs font-semibold text-[var(--text-secondary)]">Status Kesiapan Cache Offline:</span>
                                         <div>
@@ -1288,23 +1715,42 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                             </div>
                                         </div>
                                     </div>
-                                    <button
-                                        onClick={handleRefreshOfflineCache}
-                                        disabled={isRefreshingOfflineCache}
-                                        className="flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm rounded-[var(--radius-control)] font-semibold shadow-xs whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60 disabled:cursor-not-allowed transition-all"
-                                    >
-                                        {isRefreshingOfflineCache ? (
-                                            <>
-                                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                                <span>Mengunduh Library...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <CloudDownloadIcon />
-                                                <span>Unduh & Perbarui Library Offline</span>
-                                            </>
-                                        )}
-                                    </button>
+                                    <div className="flex flex-col sm:flex-row gap-2">
+                                        <button
+                                            onClick={handleCheckAppUpdate}
+                                            disabled={isCheckingAppUpdate}
+                                            className="flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm rounded-[var(--radius-control)] font-semibold border border-[var(--border-secondary)] bg-[var(--bg-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] disabled:opacity-60 transition-all"
+                                        >
+                                            {isCheckingAppUpdate ? (
+                                                <>
+                                                    <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                                                    <span>Memeriksa...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <RedoIcon />
+                                                    <span>Periksa Pembaruan</span>
+                                                </>
+                                            )}
+                                        </button>
+                                        <button
+                                            onClick={handleRefreshOfflineCache}
+                                            disabled={isRefreshingOfflineCache}
+                                            className="flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm rounded-[var(--radius-control)] font-semibold shadow-xs whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60 disabled:cursor-not-allowed transition-all"
+                                        >
+                                            {isRefreshingOfflineCache ? (
+                                                <>
+                                                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                                    <span>Mengunduh Library...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <CloudDownloadIcon />
+                                                    <span>Unduh Library Offline</span>
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-secondary)] border border-[var(--border-primary)] text-xs sm:text-sm text-[var(--text-secondary)] space-y-2">
@@ -1313,15 +1759,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                             <InfoIcon className="text-base" />
                                         </div>
                                         <div className="space-y-1">
-                                            <p className="font-bold text-[var(--text-primary)]">Cara Pakai Mode Offline</p>
+                                            <p className="font-bold text-[var(--text-primary)]">Mekanisme Pembaruan Otomatis & Mode Offline</p>
                                             <p className="leading-relaxed">
-                                                1. Klik <strong>Unduh & Perbarui Library Offline</strong> saat ada koneksi internet. Seluruh aset aplikasi (JS, CSS, font, ikon KaTeX, dan mesin DOCX/PDF) akan tersimpan ke cache browser lokal Anda.
+                                                1. <strong>Auto-Update PWA:</strong> Saat perangkat terhubung ke internet dan aplikasi dibuka/aktif kembali, SoalGenius otomatis mengunduh pembaruan Service Worker tanpa cache lama dan membersihkan cache versi usang.
                                             </p>
                                             <p className="leading-relaxed">
-                                                2. <strong>Buka di Tab Baru / Instal PWA:</strong> Pastikan Anda membuka aplikasi langsung di tab browser mandiri atau menginstalnya sebagai PWA (ikon pasang di bilah alamat browser).
-                                            </p>
-                                            <p className="leading-relaxed text-[var(--text-muted)]">
-                                                <em>Catatan: Di dalam jendela pratinjau editor (iframe sandbox), browser membatasi Service Worker demi keamanan. Mode offline akan bekerja penuh saat dijalankan di tab browser tersendiri.</em>
+                                                2. <strong>Cache Offline Penuh:</strong> Klik <strong>Unduh Library Offline</strong> saat online agar seluruh aset (editor, rumus KaTeX, ikon, dan mesin DOCX/PDF) siap dipakai tanpa internet.
                                             </p>
                                         </div>
                                     </div>
@@ -1409,6 +1852,70 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                 </button>
                             </div>
 
+                            {/* Quick Font Kop Surat Selector */}
+                            <div className="border-t border-[var(--border-primary)] pt-4 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                                            Font Khusus Kop Surat (Opsional)
+                                        </label>
+                                        <p className="text-[11px] text-[var(--text-muted)]">
+                                            Gunakan font berbeda antara Kop Surat dan naskah soal, atau ikuti font utama.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveTab('format')}
+                                        className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline self-start sm:self-auto"
+                                    >
+                                        Lihat Semua Font & Pratinjau Lengkap →
+                                    </button>
+                                </div>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+                                    <select
+                                        value={settings.headerFontFamily && settings.headerFontFamily !== 'inherit' ? normalizeFontId(settings.headerFontFamily) : 'inherit'}
+                                        onChange={(e) => updateSettings(s => ({ ...s, headerFontFamily: e.target.value }))}
+                                        className="w-full p-2.5 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
+                                    >
+                                        <option value="inherit">Ikuti Font Naskah Soal ({getFontOption(settings.fontFamily).label})</option>
+                                        <optgroup label="Serif Resmi & Mirip MS Word">
+                                            {getSerifFontOptions().map(f => (
+                                                <option key={f.id} value={f.id}>{f.label}</option>
+                                            ))}
+                                        </optgroup>
+                                        <optgroup label="Sans-Serif Modern & Mirip MS Office">
+                                            {getSansFontOptions().map(f => (
+                                                <option key={f.id} value={f.id}>{f.label}</option>
+                                            ))}
+                                        </optgroup>
+                                        <optgroup label="Monospace / Informatika">
+                                            {getMonoFontOptions().map(f => (
+                                                <option key={f.id} value={f.id}>{f.label}</option>
+                                            ))}
+                                        </optgroup>
+                                        <optgroup label="Font Arab (Kop Madrasah / RTL)">
+                                            {getArabicFontOptions().map(f => (
+                                                <option key={f.id} value={f.id}>{f.label}</option>
+                                            ))}
+                                        </optgroup>
+                                    </select>
+
+                                    <div
+                                        className="px-3.5 py-2.5 rounded-[var(--radius-control)] border border-slate-200 bg-white text-slate-900 text-center shadow-xs"
+                                        style={{ fontFamily: getCssFontStack(getEffectiveHeaderFontId(settings), getEffectiveArabicFontId(settings)) }}
+                                    >
+                                        {(settings.examHeaderLines.slice(0, 2)).map((l) => (
+                                            <p key={l.id} className="text-xs font-bold uppercase leading-tight truncate">
+                                                {l.text || 'CONTOH BARIS KOP SURAT'}
+                                            </p>
+                                        ))}
+                                        <span className="block text-[10px] font-sans font-normal text-slate-500 mt-1">
+                                            Font Kop Aktif: <strong>{getFontOption(getEffectiveHeaderFontId(settings)).id}</strong>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
                             {/* Logos Upload Grid */}
                             <div className="border-t border-[var(--border-primary)] pt-4">
                                 <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-3">
@@ -1473,7 +1980,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                 </p>
                             </div>
                             
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <div className="space-y-1.5">
                                     <label className="block text-xs font-semibold text-[var(--text-secondary)]">Ukuran Kertas Standar</label>
                                     <select 
@@ -1481,28 +1988,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                         onChange={(e) => updateSettings(s => ({...s, paperSize: e.target.value as Settings['paperSize']}))} 
                                         className="w-full p-2.5 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
                                     >
-                                        <option value="A4">A4 (210 x 297 mm) — Standar Nasional & Ujian</option>
-                                        <option value="F4">F4 / Folio (215 x 330 mm) — Standar Sekolah Indonesia</option>
-                                        <option value="Legal">Legal (216 x 356 mm) — Panjang Ekstra</option>
-                                        <option value="Letter">Letter (216 x 279 mm) — Standar Internasional</option>
+                                        <option value="A4">A4 (210 × 297 mm) — Standar Nasional</option>
+                                        <option value="F4">F4 / Folio (215 × 330 mm) — Sekolah Indonesia</option>
+                                        <option value="Legal">Legal (216 × 356 mm) — Panjang Ekstra</option>
+                                        <option value="Letter">Letter (216 × 279 mm) — Internasional</option>
                                     </select>
                                 </div>
-                                <div className="space-y-1.5">
-                                    <label className="block text-xs font-semibold text-[var(--text-secondary)]">Jenis Huruf Naskah (Font Family)</label>
-                                    <select 
-                                        value={settings.fontFamily} 
-                                        onChange={(e) => updateSettings(s => ({...s, fontFamily: e.target.value as Settings['fontFamily']}))} 
-                                        className="w-full p-2.5 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
-                                    >
-                                        <option value="Liberation Serif">Liberation Serif (Serif Resmi Ujian / Mirip Times New Roman)</option>
-                                        <option value="Liberation Sans">Liberation Sans (Sans-Serif Modern / Mirip Arial)</option>
-                                        <option value="Amiri">Amiri (Arabic Naskh Klasik & Formal)</option>
-                                        <option value="Areef Ruqaa">Areef Ruqaa (Arabic Handwriting Style)</option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div className="space-y-1.5">
                                     <label className="block text-xs font-semibold text-[var(--text-secondary)]">Ukuran Font Dasar (pt)</label>
                                     <div className="flex items-center gap-2">
@@ -1510,21 +2001,227 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                             type="number" min="8" max="24" step="0.5" 
                                             value={settings.fontSize} 
                                             onChange={(e) => updateSettings(s => ({...s, fontSize: Number(e.target.value)}))} 
-                                            className="w-full p-2 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--bg-accent)]" 
+                                            className="w-full p-2.5 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--bg-accent)]" 
                                         />
                                         <span className="text-xs text-[var(--text-muted)] font-semibold">pt</span>
                                     </div>
                                 </div>
                                 <div className="space-y-1.5">
-                                    <label className="block text-xs font-semibold text-[var(--text-secondary)]">Kerapatan Spasi Baris (Line Spacing)</label>
+                                    <label className="block text-xs font-semibold text-[var(--text-secondary)]">Kerapatan Spasi Baris</label>
                                     <div className="flex items-center gap-2">
                                         <input 
                                             type="number" min="1" max="3" step="0.05" 
                                             value={settings.lineSpacing} 
                                             onChange={(e) => updateSettings(s => ({...s, lineSpacing: Number(e.target.value)}))} 
-                                            className="w-full p-2 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--bg-accent)]" 
+                                            className="w-full p-2.5 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--bg-accent)]" 
                                         />
-                                        <span className="text-xs text-[var(--text-muted)] font-semibold">x</span>
+                                        <span className="text-xs text-[var(--text-muted)] font-semibold">×</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Pengaturan Font Lanjutan (Kop, Soal, & Arab) */}
+                            <div className="border-t border-[var(--border-primary)] pt-4 space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                                            Pengaturan Font Lanjutan (Google Fonts & Padanan Microsoft Office)
+                                        </label>
+                                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                                            Atur jenis huruf terpisah untuk Kop Surat, Naskah Soal, dan Teks Arab. Ekspor Word otomatis memetakan font ke padanan MS Office.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                                    {/* 1. Font Kop Surat */}
+                                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label className="text-xs font-bold text-[var(--text-primary)]">
+                                                1. Font Kop Surat
+                                            </label>
+                                            {settings.headerFontFamily && settings.headerFontFamily !== 'inherit' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateSettings(s => ({ ...s, headerFontFamily: 'inherit' }))}
+                                                    className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                                                >
+                                                    Samakan dgn Soal
+                                                </button>
+                                            )}
+                                        </div>
+                                        <select
+                                            value={settings.headerFontFamily && settings.headerFontFamily !== 'inherit' ? normalizeFontId(settings.headerFontFamily) : 'inherit'}
+                                            onChange={(e) => updateSettings(s => ({ ...s, headerFontFamily: e.target.value }))}
+                                            className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
+                                        >
+                                            <option value="inherit">Sama dengan Font Naskah Soal ({getFontOption(settings.fontFamily).id})</option>
+                                            <optgroup label="Serif Resmi & Mirip MS Word">
+                                                {getSerifFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label="Sans-Serif Modern & Mirip MS Office">
+                                                {getSansFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label="Monospace / Informatika">
+                                                {getMonoFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label="Font Arab (Kop Madrasah / RTL)">
+                                                {getArabicFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                        </select>
+                                        {(() => {
+                                            const opt = getFontOption(getEffectiveHeaderFontId(settings));
+                                            return (
+                                                <div className="text-[11px] text-[var(--text-secondary)] space-y-1">
+                                                    <p className="leading-snug">{opt.description}</p>
+                                                    <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)] border border-[var(--border-primary)] text-[var(--text-muted)]">
+                                                        DOCX Word: {opt.docxFont}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
+
+                                    {/* 2. Font Naskah & Soal */}
+                                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
+                                        <label className="block text-xs font-bold text-[var(--text-primary)]">
+                                            2. Font Naskah &amp; Butir Soal
+                                        </label>
+                                        <select
+                                            value={normalizeFontId(settings.fontFamily)}
+                                            onChange={(e) => updateSettings(s => ({ ...s, fontFamily: e.target.value }))}
+                                            className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
+                                        >
+                                            <optgroup label="Serif Resmi & Mirip MS Word">
+                                                {getSerifFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label="Sans-Serif Modern & Mirip MS Office">
+                                                {getSansFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label="Monospace / Informatika">
+                                                {getMonoFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                            <optgroup label="Font Arab (Naskah Full Arab / RTL)">
+                                                {getArabicFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                        </select>
+                                        {(() => {
+                                            const opt = getFontOption(settings.fontFamily);
+                                            return (
+                                                <div className="text-[11px] text-[var(--text-secondary)] space-y-1">
+                                                    <p className="leading-snug">{opt.description}</p>
+                                                    <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)] border border-[var(--border-primary)] text-[var(--text-muted)]">
+                                                        DOCX Word: {opt.docxFont}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
+
+                                    {/* 3. Font Teks Arab / Basmalah / Hijaiyah */}
+                                    <div className="p-3.5 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-2">
+                                        <label className="block text-xs font-bold text-[var(--text-primary)]">
+                                            3. Font Teks Arab, Basmalah &amp; Hijaiyah
+                                        </label>
+                                        <select
+                                            value={normalizeFontId(settings.arabicFontFamily || 'Amiri')}
+                                            onChange={(e) => updateSettings(s => ({ ...s, arabicFontFamily: e.target.value }))}
+                                            className="w-full p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--bg-accent)]"
+                                        >
+                                            <optgroup label="Koleksi Font Arab Google Fonts">
+                                                {getArabicFontOptions().map(f => (
+                                                    <option key={f.id} value={f.id}>{f.label}</option>
+                                                ))}
+                                            </optgroup>
+                                        </select>
+                                        {(() => {
+                                            const opt = getFontOption(getEffectiveArabicFontId(settings));
+                                            return (
+                                                <div className="text-[11px] text-[var(--text-secondary)] space-y-1">
+                                                    <p className="leading-snug">{opt.description}</p>
+                                                    <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)] border border-[var(--border-primary)] text-[var(--text-muted)]">
+                                                        Otomatis untuk Basmalah, ayat &amp; huruf Hijaiyah
+                                                    </span>
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
+                                </div>
+
+                                {/* Live Typography Specimen Card */}
+                                <div className="rounded-[var(--radius-card)] border border-slate-300 dark:border-slate-700 bg-white text-slate-900 p-4 sm:p-5 shadow-xs space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                                            <EyeIcon className="text-blue-600" />
+                                            <span>Pratinjau Langsung Tipografi Kertas Ujian</span>
+                                        </span>
+                                        <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-slate-600">
+                                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                                Kop: {getFontOption(getEffectiveHeaderFontId(settings)).id}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                                Soal: {getFontOption(settings.fontFamily).id} ({settings.fontSize}pt)
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+                                                Arab: {getFontOption(getEffectiveArabicFontId(settings)).id}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {/* Sample Header / Kop */}
+                                    <div
+                                        className="text-center pb-2.5 border-b-2 border-slate-900"
+                                        style={{ fontFamily: getCssFontStack(getEffectiveHeaderFontId(settings), getEffectiveArabicFontId(settings)) }}
+                                    >
+                                        {(settings.examHeaderLines.slice(0, 3)).map((line) => (
+                                            <p key={line.id} className="text-xs sm:text-sm font-bold uppercase leading-tight tracking-wide">
+                                                {line.text || 'PEMERINTAH DAERAH / KEMENTERIAN AGAMA'}
+                                            </p>
+                                        ))}
+                                    </div>
+
+                                    {/* Sample Basmalah */}
+                                    <div
+                                        dir="rtl"
+                                        className="text-center text-lg sm:text-xl text-slate-900 py-1"
+                                        style={{ fontFamily: getCssFontStack(getEffectiveArabicFontId(settings)) }}
+                                    >
+                                        بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+                                    </div>
+
+                                    {/* Sample Question & Bilingual Arabic Snippet */}
+                                    <div
+                                        className="space-y-1.5 text-slate-900"
+                                        style={{
+                                            fontFamily: getCssFontStack(settings.fontFamily, getEffectiveArabicFontId(settings)),
+                                            fontSize: `${Math.min(Math.max(settings.fontSize || 12, 10), 16)}pt`,
+                                            lineHeight: settings.lineSpacing || 1.15,
+                                        }}
+                                    >
+                                        <p className="font-normal">
+                                            <strong>1.</strong> Perhatikan firman Allah SWT dalam surah Al-Ikhlas ayat 1 berikut:{' '}
+                                            <span dir="rtl" className="inline-block px-1">قُلْ هُوَ اللَّهُ أَحَدٌ</span>. Hukum bacaan tajwid pada lafaz tersebut dan nilai dari <em>2x + 5 = 15</em> adalah...
+                                        </p>
+                                        <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 pl-4 text-[0.95em]">
+                                            <span>a. Qalqalah Kubra &amp; x = 5</span>
+                                            <span>b. Idgham Bighunnah &amp; x = 10</span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -1568,55 +2265,273 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                     </div>
                 )}
 
-                {/* 5. AI / CERDAS TAB */}
+                {/* 5. AI TAB */}
                 {activeTab === 'ai' && (
                     <div className="space-y-6 animate-fade-in">
-                        <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-5">
+                        <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-6">
                             <div className="border-b border-[var(--border-primary)] pb-3">
-                                <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-                                    <RobotIcon className="text-purple-600 dark:text-purple-400" />
-                                    <span>Integrasi Kecerdasan Buatan (Google Gemini API)</span>
-                                </h3>
-                                <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-                                    Konfigurasikan kunci API resmi untuk pembuatan butir soal otomatis, penulisan stimulus wacana, dan perumusan KaTeX.
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+                                        <StarsIcon className="text-purple-600 dark:text-purple-400" />
+                                        <span>Kecerdasan Buatan (AI)</span>
+                                    </h3>
+                                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
+                                        OpenRouter &bull; Gemini &bull; Pollinations
+                                    </span>
+                                </div>
+                                <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
+                                    Atur penyedia AI default dan konfigurasi API key untuk pembuatan butir soal otomatis di editor.
                                 </p>
                             </div>
-                            
-                            <div className="p-4 rounded-[var(--radius-card)] bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800 space-y-4">
-                                <div className="space-y-1">
-                                    <h4 className="text-xs sm:text-sm font-bold text-purple-900 dark:text-purple-200">
-                                        Google Gemini API Key (Opsional / Disarankan)
-                                    </h4>
+
+                            {/* SECTION 0: PILIHAN PENYEDIA AI DEFAULT */}
+                            <div className="p-4 sm:p-5 rounded-[var(--radius-card)] bg-gradient-to-br from-purple-500/5 via-indigo-500/5 to-blue-500/5 border border-purple-200/80 dark:border-purple-850 space-y-3.5">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <h4 className="text-sm sm:text-base font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                                            <StarsIcon className="text-purple-600 dark:text-purple-400" />
+                                            <span>Penyedia AI Default (Otomatis Aktif)</span>
+                                        </h4>
+                                        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                                            AI ini akan langsung dipilih saat Anda membuka modal generator soal di lembar kerja editor.
+                                        </p>
+                                    </div>
+                                    <div className="inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full bg-[var(--bg-primary)] border border-[var(--border-primary)] text-[var(--text-primary)] shadow-2xs self-start sm:self-center">
+                                        <span className="text-[var(--text-muted)]">Default saat ini:</span>
+                                        <span className="font-bold text-purple-600 dark:text-purple-400">
+                                            {defaultAiProvider === 'pollinations' ? 'Pollinations.ai' : defaultAiProvider === 'openrouter' ? 'OpenRouter' : 'Google Gemini'}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                                    {/* Option 1: Pollinations */}
+                                    <div 
+                                        onClick={() => {
+                                            setDefaultAiProvider('pollinations');
+                                            saveDefaultAiProvider('pollinations');
+                                            addToast('AI Default diubah ke Pollinations.ai (Gratis)', 'success');
+                                        }}
+                                        className={`cursor-pointer p-3.5 rounded-[var(--radius-control)] border transition-all flex flex-col justify-between ${defaultAiProvider === 'pollinations' ? 'bg-[var(--bg-primary)] border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm' : 'bg-[var(--bg-primary)] border-[var(--border-secondary)] hover:border-emerald-300'}`}
+                                    >
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400">Pollinations.ai</span>
+                                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">Gratis</span>
+                                            </div>
+                                            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                                Bisa langsung dipakai tanpa akun atau kunci API. Paling praktis dan cepat.
+                                            </p>
+                                        </div>
+                                        <div className="pt-3 mt-2 border-t border-[var(--border-primary)] flex items-center justify-between text-[11px]">
+                                            <span className="text-[var(--text-muted)]">Status:</span>
+                                            {defaultAiProvider === 'pollinations' ? (
+                                                <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                                    <CheckIcon className="text-xs" /> Default Aktif
+                                                </span>
+                                            ) : (
+                                                <span className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium">Jadikan Default</span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Option 2: OpenRouter */}
+                                    <div 
+                                        onClick={() => {
+                                            setDefaultAiProvider('openrouter');
+                                            saveDefaultAiProvider('openrouter');
+                                            addToast('AI Default diubah ke OpenRouter', 'success');
+                                        }}
+                                        className={`cursor-pointer p-3.5 rounded-[var(--radius-control)] border transition-all flex flex-col justify-between ${defaultAiProvider === 'openrouter' ? 'bg-[var(--bg-primary)] border-indigo-500 ring-2 ring-indigo-500/20 shadow-sm' : 'bg-[var(--bg-primary)] border-[var(--border-secondary)] hover:border-indigo-300'}`}
+                                    >
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs sm:text-sm font-bold text-indigo-700 dark:text-indigo-400">OpenRouter</span>
+                                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 uppercase tracking-wider">BYOK</span>
+                                            </div>
+                                            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                                Ratusan model AI (Llama 3.3, DeepSeek R1, Gemini 2.0 Free, Qwen) via API Key OpenRouter.
+                                            </p>
+                                        </div>
+                                        <div className="pt-3 mt-2 border-t border-[var(--border-primary)] flex items-center justify-between text-[11px]">
+                                            <span className="text-[var(--text-muted)]">Status:</span>
+                                            {defaultAiProvider === 'openrouter' ? (
+                                                <span className="font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                                                    <CheckIcon className="text-xs" /> Default Aktif
+                                                </span>
+                                            ) : (
+                                                <span className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium">Jadikan Default</span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Option 3: Google Gemini */}
+                                    <div 
+                                        onClick={() => {
+                                            setDefaultAiProvider('gemini');
+                                            saveDefaultAiProvider('gemini');
+                                            addToast('AI Default diubah ke Google Gemini', 'success');
+                                        }}
+                                        className={`cursor-pointer p-3.5 rounded-[var(--radius-control)] border transition-all flex flex-col justify-between ${defaultAiProvider === 'gemini' ? 'bg-[var(--bg-primary)] border-purple-500 ring-2 ring-purple-500/20 shadow-sm' : 'bg-[var(--bg-primary)] border-[var(--border-secondary)] hover:border-purple-300'}`}
+                                    >
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs sm:text-sm font-bold text-purple-700 dark:text-purple-400">Google Gemini</span>
+                                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/50 text-purple-800 dark:text-purple-300 uppercase tracking-wider">AI Studio</span>
+                                            </div>
+                                            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                                Model Gemini 2.5 Flash resmi dari Google AI Studio dengan latensi minimal.
+                                            </p>
+                                        </div>
+                                        <div className="pt-3 mt-2 border-t border-[var(--border-primary)] flex items-center justify-between text-[11px]">
+                                            <span className="text-[var(--text-muted)]">Status:</span>
+                                            {defaultAiProvider === 'gemini' ? (
+                                                <span className="font-bold text-purple-600 dark:text-purple-400 flex items-center gap-1">
+                                                    <CheckIcon className="text-xs" /> Default Aktif
+                                                </span>
+                                            ) : (
+                                                <span className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium">Jadikan Default</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* SECTION 1: OPENROUTER (BYOK & FREE/PAID MODELS) */}
+                            <div className="p-4 sm:p-5 rounded-[var(--radius-card)] bg-indigo-50/40 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/80 space-y-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-indigo-100 dark:border-indigo-900/40 pb-3">
+                                    <div className="space-y-0.5">
+                                        <div className="flex items-center gap-2">
+                                            <h4 className="text-sm sm:text-base font-bold text-indigo-950 dark:text-indigo-100 flex items-center gap-1.5">
+                                                <RobotIcon className="text-indigo-600 dark:text-indigo-400" />
+                                                <span>OpenRouter AI (BYOK - Bring Your Own Key)</span>
+                                            </h4>
+                                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300">
+                                                Banyak Opsi Gratis
+                                            </span>
+                                        </div>
+                                        <p className="text-xs text-[var(--text-secondary)]">
+                                            Akses ratusan model AI terkemuka (Llama 3.3, DeepSeek R1, Gemini 2.0 Flash Free, Qwen, Mistral, GPT-4o, Claude) melalui satu API tunggal.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsModelModalOpen(true)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-control)] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs flex-shrink-0"
+                                    >
+                                        <i className="bi bi-grid-fill"></i>
+                                        <span>Lihat List Model OpenRouter</span>
+                                    </button>
+                                </div>
+
+                                {/* Active Model Card */}
+                                <div className="p-3 bg-[var(--bg-primary)] rounded-[var(--radius-control)] border border-indigo-200 dark:border-indigo-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="space-y-1">
+                                        <span className="text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">
+                                            Model OpenRouter Terpilih:
+                                        </span>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <code className="px-2.5 py-1 rounded bg-[var(--bg-muted)] border border-[var(--border-secondary)] font-mono font-bold text-xs sm:text-sm text-indigo-600 dark:text-indigo-400">
+                                                {openRouterModel}
+                                            </code>
+                                            {openRouterModel.includes(':free') ? (
+                                                <span className="text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full uppercase">
+                                                    100% GRATIS
+                                                </span>
+                                            ) : (
+                                                <span className="text-[10px] font-medium bg-gray-100 dark:bg-gray-800 text-[var(--text-secondary)] px-2 py-0.5 rounded-full">
+                                                    Model Berbayar
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsModelModalOpen(true)}
+                                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-bold self-start sm:self-center"
+                                    >
+                                        Ganti Model &rarr;
+                                    </button>
+                                </div>
+
+                                {/* API Key Input */}
+                                <div className="space-y-2">
+                                    <label className="block text-xs font-bold text-[var(--text-primary)]">
+                                        OpenRouter API Key (sk-or-v1-...)
+                                    </label>
+                                    <div className="relative">
+                                        <input 
+                                            type={showOpenRouterApiKey ? "text" : "password"} 
+                                            value={openRouterApiKey} 
+                                            onChange={(e) => setOpenRouterApiKey(e.target.value)} 
+                                            placeholder="Tempel kunci OpenRouter (misal: sk-or-v1-xxxxxxxxxxxxxxxxx)"
+                                            className="w-full pr-10 px-3 py-2 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-indigo-500"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowOpenRouterApiKey(!showOpenRouterApiKey)}
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 text-sm"
+                                            title={showOpenRouterApiKey ? "Sembunyikan" : "Tampilkan"}
+                                        >
+                                            <EyeIcon />
+                                        </button>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-1 text-[11px] text-[var(--text-muted)]">
+                                        <span>Kunci disimpan lokal di browser. Model dengan akhiran <code>:free</code> tidak memotong saldo kredit.</span>
+                                        <a 
+                                            href="https://openrouter.ai/keys" 
+                                            target="_blank" 
+                                            rel="noopener noreferrer" 
+                                            className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
+                                        >
+                                            <span>Buat API Key di openrouter.ai</span>
+                                            <i className="bi bi-box-arrow-up-right text-[9px]"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* SECTION 2: GOOGLE GEMINI API */}
+                            <div className="p-4 sm:p-5 rounded-[var(--radius-card)] bg-purple-50/40 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800/80 space-y-4">
+                                <div className="space-y-1 border-b border-purple-100 dark:border-purple-900/40 pb-3">
+                                    <div className="flex items-center gap-2">
+                                        <h4 className="text-sm sm:text-base font-bold text-purple-950 dark:text-purple-100 flex items-center gap-1.5">
+                                            <StarsIcon className="text-purple-600 dark:text-purple-400" />
+                                            <span>Google Gemini API Key</span>
+                                        </h4>
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
+                                            AI Studio
+                                        </span>
+                                    </div>
                                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                                        Memasukkan API Key Gemini pribadi memberikan performa pembuatan soal yang jauh lebih cepat, stabil, dan berakurasi tinggi. Jika dikosongkan, fitur AI menggunakan penyedia gratis bawaan.
+                                        Gunakan model Gemini 2.5 Flash dari Google AI Studio untuk latensi minimal dan akurasi tinggi.
                                     </p>
                                 </div>
                                 
                                 <div className="space-y-2">
-                                    <label className="block text-xs font-semibold text-[var(--text-primary)]">
+                                    <label className="block text-xs font-bold text-[var(--text-primary)]">
                                         Kunci API Gemini (AI Studio Key)
                                     </label>
-                                    <div className="flex gap-2">
-                                        <div className="relative flex-grow">
-                                            <input 
-                                                type={showApiKey ? "text" : "password"} 
-                                                value={geminiApiKey} 
-                                                onChange={(e) => setGeminiApiKey(e.target.value)} 
-                                                placeholder="Tempel API Key di sini (misal: AIzaSy...)"
-                                                className="w-full pr-10 px-3 py-2 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--bg-accent)]"
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowApiKey(!showApiKey)}
-                                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 text-sm"
-                                                title={showApiKey ? "Sembunyikan" : "Tampilkan"}
-                                            >
-                                                <EyeIcon />
-                                            </button>
-                                        </div>
+                                    <div className="relative">
+                                        <input 
+                                            type={showApiKey ? "text" : "password"} 
+                                            value={geminiApiKey} 
+                                            onChange={(e) => setGeminiApiKey(e.target.value)} 
+                                            placeholder="Tempel API Key di sini (misal: AIzaSy...)"
+                                            className="w-full pr-10 px-3 py-2 text-xs sm:text-sm border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono focus:outline-none focus:border-purple-500"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowApiKey(!showApiKey)}
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 text-sm"
+                                            title={showApiKey ? "Sembunyikan" : "Tampilkan"}
+                                        >
+                                            <EyeIcon />
+                                        </button>
                                     </div>
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-1 text-[11px] text-[var(--text-muted)]">
-                                        <span>Kunci ini disimpan 100% aman di penyimpanan lokal browser Anda.</span>
+                                        <span>Kunci ini disimpan aman di penyimpanan lokal browser Anda.</span>
                                         <a 
                                             href="https://aistudio.google.com/app/apikey" 
                                             target="_blank" 
@@ -1629,13 +2544,535 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                     </div>
                                 </div>
                             </div>
+
+                            {/* SECTION 3: POLLINATIONS (DEFAULT GRATIS) */}
+                            <div className="p-4 rounded-[var(--radius-card)] bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/80 flex items-start gap-3">
+                                <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center flex-shrink-0 mt-0.5">
+                                    <CheckIcon className="text-base" />
+                                </div>
+                                <div className="space-y-1 text-xs">
+                                    <h4 className="font-bold text-emerald-900 dark:text-emerald-200">
+                                        Pollinations AI (Gratis Otomatis Tanpa Kunci)
+                                    </h4>
+                                    <p className="text-[var(--text-secondary)] leading-relaxed">
+                                        Tersedia langsung sebagai fallback tanpa memerlukan pendaftaran atau API Key. Sangat cocok jika Anda ingin segera membuat naskah soal tanpa konfigurasi apapun.
+                                    </p>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 )}
 
-                {/* 6. CLOUD / DROPBOX TAB */}
+                {/* 6. CLOUD SYNC TAB (Cloudflare R2+D1, WebDAV, Dropbox) */}
                 {activeTab === 'cloud' && (
-                    <div className="space-y-6 animate-fade-in">
+                    <div className="space-y-5 animate-fade-in">
+                        {/* Provider Selector Bar */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setCloudProviderTab('cloudflare')}
+                                className={`flex items-center justify-between gap-3 p-3.5 rounded-[var(--radius-card)] border text-left transition-all ${
+                                    cloudProviderTab === 'cloudflare'
+                                        ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-950/30 shadow-xs'
+                                        : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)]'
+                                }`}
+                            >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className={`w-9 h-9 rounded-[var(--radius-control)] flex items-center justify-center flex-shrink-0 ${
+                                        cloudProviderTab === 'cloudflare'
+                                            ? 'bg-orange-500 text-white'
+                                            : 'bg-[var(--bg-tertiary)] text-orange-600 dark:text-orange-400'
+                                    }`}>
+                                        <LightningIcon className="text-base" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)] truncate">Cloudflare R2 + D1</div>
+                                        <div className="text-[10px] text-[var(--text-secondary)] truncate">Sinkronisasi Realtime</div>
+                                    </div>
+                                </div>
+                                {isCfConnected && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex-shrink-0">
+                                        Aktif
+                                    </span>
+                                )}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setCloudProviderTab('webdav')}
+                                className={`flex items-center justify-between gap-3 p-3.5 rounded-[var(--radius-card)] border text-left transition-all ${
+                                    cloudProviderTab === 'webdav'
+                                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30 shadow-xs'
+                                        : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)]'
+                                }`}
+                            >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className={`w-9 h-9 rounded-[var(--radius-control)] flex items-center justify-center flex-shrink-0 ${
+                                        cloudProviderTab === 'webdav'
+                                            ? 'bg-indigo-600 text-white'
+                                            : 'bg-[var(--bg-tertiary)] text-indigo-600 dark:text-indigo-400'
+                                    }`}>
+                                        <ServerIcon className="text-base" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)] truncate">WebDAV</div>
+                                        <div className="text-[10px] text-[var(--text-secondary)] truncate">Nextcloud / OwnCloud / NAS</div>
+                                    </div>
+                                </div>
+                                {isWebdavConnected && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex-shrink-0">
+                                        Aktif
+                                    </span>
+                                )}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setCloudProviderTab('dropbox')}
+                                className={`flex items-center justify-between gap-3 p-3.5 rounded-[var(--radius-card)] border text-left transition-all ${
+                                    cloudProviderTab === 'dropbox'
+                                        ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 shadow-xs'
+                                        : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)]'
+                                }`}
+                            >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className={`w-9 h-9 rounded-[var(--radius-control)] flex items-center justify-center flex-shrink-0 ${
+                                        cloudProviderTab === 'dropbox'
+                                            ? 'bg-blue-600 text-white'
+                                            : 'bg-[var(--bg-tertiary)] text-blue-600 dark:text-blue-400'
+                                    }`}>
+                                        <DropboxIcon className="text-base" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)] truncate">Dropbox</div>
+                                        <div className="text-[10px] text-[var(--text-secondary)] truncate">OAuth & QR Pairing</div>
+                                    </div>
+                                </div>
+                                {isDropboxConnected && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex-shrink-0">
+                                        Aktif
+                                    </span>
+                                )}
+                            </button>
+                        </div>
+
+                        {/* PROVIDER 1: REALTIME CLOUDFLARE R2 + D1 */}
+                        {cloudProviderTab === 'cloudflare' && (
+                            <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-5">
+                                <div className="border-b border-[var(--border-primary)] pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                    <div>
+                                        <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+                                            <LightningIcon className="text-orange-500 text-xl" />
+                                            <span>Sinkronisasi Realtime Cloudflare R2 + D1</span>
+                                        </h3>
+                                        <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+                                            Cloudflare D1 melacak nomor revisi secara instan (~20ms) dan R2 menyimpan snapshot arsip soal & gambar Anda tanpa biaya egress.
+                                        </p>
+                                    </div>
+                                    {isCfConnected && (
+                                        <button
+                                            type="button"
+                                            onClick={handleDisconnectCloudflare}
+                                            className="self-start text-xs font-semibold text-red-600 hover:text-red-700 dark:text-red-400 hover:underline px-2 py-1 rounded"
+                                        >
+                                            Putuskan Koneksi
+                                        </button>
+                                    )}
+                                </div>
+
+                                {isCfConnected && (
+                                    <div className="p-4 rounded-[var(--radius-card)] border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+                                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 rounded-[var(--radius-control)] bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center">
+                                                    <CloudCheckIcon className="text-xl" />
+                                                </div>
+                                                <div>
+                                                    <div className="flex items-center gap-2">
+                                                        <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">Cloudflare R2 + D1 Terhubung</h4>
+                                                        {cfRealtimeEnabled && (
+                                                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">REALTIME AKTIF</span>
+                                                        )}
+                                                    </div>
+                                                    <p className="text-xs text-[var(--text-secondary)]">
+                                                        Workspace: <span className="font-mono font-bold">{cfWorkspaceId || 'default'}</span> • Revisi: <span className="font-mono font-bold">v{cfSyncState.lastRevision || 0}</span>
+                                                        {cfSyncState.lastSyncAt && ` • Terakhir: ${new Date(cfSyncState.lastSyncAt).toLocaleString('id-ID')}`}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={handlePushCloudflare}
+                                                disabled={isCfSyncing}
+                                                className="flex items-center gap-3 p-3.5 rounded-[var(--radius-control)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-orange-500 transition-all text-left disabled:opacity-50"
+                                            >
+                                                <CloudUploadIcon className="text-xl text-orange-500 flex-shrink-0" />
+                                                <div>
+                                                    <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)]">Push Paksa ke R2 + D1</div>
+                                                    <div className="text-[11px] text-[var(--text-secondary)]">Unggah snapshot terbaru & naikkan revisi D1</div>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handlePullCloudflare}
+                                                disabled={isCfSyncing}
+                                                className="flex items-center gap-3 p-3.5 rounded-[var(--radius-control)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-emerald-500 transition-all text-left disabled:opacity-50"
+                                            >
+                                                <CloudDownloadIcon className="text-xl text-emerald-600 flex-shrink-0" />
+                                                <div>
+                                                    <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)]">Tarik Snapshot dari R2</div>
+                                                    <div className="text-[11px] text-[var(--text-secondary)]">Pulihkan data terbaru dari Cloudflare R2</div>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Cloudflare Configuration Form */}
+                                <div className="p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-4">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">URL Cloudflare Worker</label>
+                                            <input
+                                                type="url"
+                                                value={cfWorkerUrl}
+                                                onChange={(e) => setCfWorkerUrl(e.target.value)}
+                                                placeholder="https://soalgenius-sync.username.workers.dev"
+                                                className="w-full p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono"
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">Token Keamanan (SYNC_SECRET)</label>
+                                            <div className="flex gap-1.5">
+                                                <input
+                                                    type={showCfToken ? 'text' : 'password'}
+                                                    value={cfAuthToken}
+                                                    onChange={(e) => setCfAuthToken(e.target.value)}
+                                                    placeholder="Masukkan token rahasia Worker Anda"
+                                                    className="flex-grow p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowCfToken(!showCfToken)}
+                                                    className="px-2.5 rounded-[var(--radius-control)] border border-[var(--border-secondary)] bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                                    title={showCfToken ? 'Sembunyikan' : 'Lihat'}
+                                                >
+                                                    <EyeIcon className="text-sm" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">ID Workspace / Sekolah</label>
+                                            <input
+                                                type="text"
+                                                value={cfWorkspaceId}
+                                                onChange={(e) => setCfWorkspaceId(e.target.value)}
+                                                placeholder="default"
+                                                className="w-full p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono"
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">Nama Perangkat Ini</label>
+                                            <input
+                                                type="text"
+                                                value={cfDeviceName}
+                                                onChange={(e) => setCfDeviceName(e.target.value)}
+                                                placeholder="Laptop Sekolah / HP Guru"
+                                                className="w-full p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--border-primary)]">
+                                        <label className="flex items-center gap-2.5 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={cfRealtimeEnabled}
+                                                onChange={(e) => setCfRealtimeEnabled(e.target.checked)}
+                                                className="w-4 h-4 rounded accent-orange-500"
+                                            />
+                                            <span className="text-xs font-semibold text-[var(--text-primary)]">
+                                                Aktifkan Sinkronisasi Realtime (Auto-Push 3 dtk + Polling Live)
+                                            </span>
+                                        </label>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs text-[var(--text-secondary)]">Interval Polling:</span>
+                                            <select
+                                                value={cfPollIntervalSec}
+                                                onChange={(e) => setCfPollIntervalSec(Number(e.target.value))}
+                                                className="px-2.5 py-1.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                                            >
+                                                <option value={5}>5 detik (Ultra Cepat)</option>
+                                                <option value={10}>10 detik</option>
+                                                <option value={15}>15 detik (Rekomendasi)</option>
+                                                <option value={30}>30 detik</option>
+                                                <option value={60}>60 detik</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={handleTestCloudflare}
+                                            disabled={isCfTesting}
+                                            className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-control)] border border-[var(--border-secondary)] bg-[var(--bg-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-semibold transition-all disabled:opacity-50"
+                                        >
+                                            {isCfTesting ? 'Menguji...' : 'Uji Koneksi Worker'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleSaveCloudflare}
+                                            className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-control)] bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition-all shadow-xs"
+                                        >
+                                            <CheckIcon />
+                                            <span>Simpan & Hubungkan Cloudflare</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Expandable Cloudflare Worker & D1 Schema Templates */}
+                                <div className="rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] overflow-hidden">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowCfDeployGuide(!showCfDeployGuide)}
+                                        className="w-full flex items-center justify-between p-4 text-left hover:bg-[var(--bg-hover)] transition-colors"
+                                    >
+                                        <div className="flex items-center gap-2.5">
+                                            <FileCodeIcon className="text-orange-500 text-base" />
+                                            <div>
+                                                <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                                                    Template Skema SQL D1 & Kode Cloudflare Worker (Siap Pakai)
+                                                </div>
+                                                <div className="text-[11px] text-[var(--text-secondary)]">
+                                                    Salin kode Worker & tabel D1 gratis untuk akun Cloudflare Anda sendiri.
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <i className={`bi bi-chevron-down text-xs text-[var(--text-muted)] transition-transform ${showCfDeployGuide ? 'rotate-180' : ''}`}></i>
+                                    </button>
+
+                                    {showCfDeployGuide && (
+                                        <div className="p-4 border-t border-[var(--border-primary)] space-y-4 bg-[var(--bg-primary)]/40 text-xs">
+                                            <ol className="list-decimal list-inside space-y-1 text-[var(--text-secondary)] leading-relaxed">
+                                                <li>Buat <strong>R2 Bucket</strong> (misal: <code>soalgenius-sync</code>) & <strong>D1 Database</strong> (misal: <code>soalgenius-db</code>) di Dashboard Cloudflare.</li>
+                                                <li>Jalankan SQL di bawah ini pada D1 Console Anda untuk membuat tabel <code>sync_state</code> dan <code>sync_history</code>.</li>
+                                                <li>Buat <strong>Cloudflare Worker</strong> baru, tempel script Worker di bawah, lalu tambahkan Binding D1 bernama <code>DB</code>, Binding R2 bernama <code>BUCKET</code>, dan Secret/Env Var bernama <code>SYNC_SECRET</code>.</li>
+                                            </ol>
+
+                                            <div className="space-y-1.5">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="font-bold text-[var(--text-primary)]">1. Skema SQL Cloudflare D1 (schema.sql)</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyCfCode(CLOUDFLARE_D1_SCHEMA, 'd1')}
+                                                        className="inline-flex items-center gap-1 text-[var(--text-accent)] font-semibold hover:underline"
+                                                    >
+                                                        {cfCopiedTag === 'd1' ? <CheckIcon /> : <CopyIcon />}
+                                                        <span>{cfCopiedTag === 'd1' ? 'Tersalin!' : 'Salin SQL'}</span>
+                                                    </button>
+                                                </div>
+                                                <pre className="p-3 rounded-[var(--radius-control)] bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-44">
+                                                    {CLOUDFLARE_D1_SCHEMA}
+                                                </pre>
+                                            </div>
+
+                                            <div className="space-y-1.5">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="font-bold text-[var(--text-primary)]">2. Kode Cloudflare Worker (worker.js)</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyCfCode(CLOUDFLARE_WORKER_SCRIPT, 'worker')}
+                                                        className="inline-flex items-center gap-1 text-[var(--text-accent)] font-semibold hover:underline"
+                                                    >
+                                                        {cfCopiedTag === 'worker' ? <CheckIcon /> : <CopyIcon />}
+                                                        <span>{cfCopiedTag === 'worker' ? 'Tersalin!' : 'Salin Worker'}</span>
+                                                    </button>
+                                                </div>
+                                                <pre className="p-3 rounded-[var(--radius-control)] bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-56">
+                                                    {CLOUDFLARE_WORKER_SCRIPT}
+                                                </pre>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* PROVIDER 2: WEBDAV */}
+                        {cloudProviderTab === 'webdav' && (
+                            <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-5">
+                                <div className="border-b border-[var(--border-primary)] pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                    <div>
+                                        <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+                                            <ServerIcon className="text-indigo-600 dark:text-indigo-400 text-xl" />
+                                            <span>Sinkronisasi WebDAV (Nextcloud, OwnCloud, Koofr, NAS)</span>
+                                        </h3>
+                                        <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+                                            Cadangkan dan sinkronkan seluruh naskah serta Bank Soal ke server pribadi atau cloud berbasis protokol WebDAV.
+                                        </p>
+                                    </div>
+                                    {isWebdavConnected && (
+                                        <button
+                                            type="button"
+                                            onClick={handleDisconnectWebDav}
+                                            className="self-start text-xs font-semibold text-red-600 hover:text-red-700 dark:text-red-400 hover:underline px-2 py-1 rounded"
+                                        >
+                                            Putuskan WebDAV
+                                        </button>
+                                    )}
+                                </div>
+
+                                {isWebdavConnected && (
+                                    <div className="p-4 rounded-[var(--radius-card)] border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-10 h-10 rounded-[var(--radius-control)] bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center">
+                                                <CheckIcon className="text-xl" />
+                                            </div>
+                                            <div>
+                                                <h4 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">WebDAV Terhubung & Siap Sinkron</h4>
+                                                <p className="text-xs text-[var(--text-secondary)]">
+                                                    Berkas target: <span className="font-mono font-bold">{webdavFilename}</span>
+                                                    {webdavLastSync && ` • Terakhir sinkron: ${new Date(webdavLastSync).toLocaleString('id-ID')}`}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={handleUploadWebDav}
+                                                disabled={isWebdavSyncing}
+                                                className="flex items-center gap-3 p-3.5 rounded-[var(--radius-control)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-indigo-500 transition-all text-left disabled:opacity-50"
+                                            >
+                                                <CloudUploadIcon className="text-xl text-indigo-600 flex-shrink-0" />
+                                                <div>
+                                                    <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)]">Unggah ke WebDAV</div>
+                                                    <div className="text-[11px] text-[var(--text-secondary)]">Simpan cadangan terbaru ke server</div>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleDownloadWebDav}
+                                                disabled={isWebdavSyncing}
+                                                className="flex items-center gap-3 p-3.5 rounded-[var(--radius-control)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-emerald-500 transition-all text-left disabled:opacity-50"
+                                            >
+                                                <CloudDownloadIcon className="text-xl text-emerald-600 flex-shrink-0" />
+                                                <div>
+                                                    <div className="font-bold text-xs sm:text-sm text-[var(--text-primary)]">Pulihkan dari WebDAV</div>
+                                                    <div className="text-[11px] text-[var(--text-secondary)]">Unduh & pulihkan backup WebDAV</div>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] bg-[var(--bg-secondary)] space-y-4">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="space-y-1.5 md:col-span-2">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">URL Folder Server WebDAV</label>
+                                            <input
+                                                type="url"
+                                                value={webdavUrl}
+                                                onChange={(e) => setWebdavUrl(e.target.value)}
+                                                placeholder="https://cloud.sekolah.id/remote.php/dav/files/username/SoalGenius"
+                                                className="w-full p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono"
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">Username WebDAV</label>
+                                            <input
+                                                type="text"
+                                                value={webdavUser}
+                                                onChange={(e) => setWebdavUser(e.target.value)}
+                                                placeholder="Nama pengguna akun WebDAV"
+                                                className="w-full p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">Password / App Password</label>
+                                            <div className="flex gap-1.5">
+                                                <input
+                                                    type={showWebdavPass ? 'text' : 'password'}
+                                                    value={webdavPass}
+                                                    onChange={(e) => setWebdavPass(e.target.value)}
+                                                    placeholder="Gunakan App Password jika tersedia"
+                                                    className="flex-grow p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowWebdavPass(!showWebdavPass)}
+                                                    className="px-2.5 rounded-[var(--radius-control)] border border-[var(--border-secondary)] bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                                    title={showWebdavPass ? 'Sembunyikan' : 'Lihat'}
+                                                >
+                                                    <EyeIcon className="text-sm" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)]">Nama Berkas Backup Remote</label>
+                                            <input
+                                                type="text"
+                                                value={webdavFilename}
+                                                onChange={(e) => setWebdavFilename(e.target.value)}
+                                                placeholder="soalgenius_backup.json"
+                                                className="w-full p-2.5 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-2 pt-2 border-t border-[var(--border-primary)]">
+                                        <label className="flex items-center gap-2.5 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={webdavAutoSync}
+                                                onChange={(e) => setWebdavAutoSync(e.target.checked)}
+                                                className="w-4 h-4 rounded accent-indigo-600"
+                                            />
+                                            <span className="text-xs font-semibold text-[var(--text-primary)]">
+                                                Sinkronisasi Otomatis ke WebDAV setelah perubahan soal/bank soal
+                                            </span>
+                                        </label>
+                                        <label className="flex items-center gap-2.5 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={webdavUseProxy}
+                                                onChange={(e) => setWebdavUseProxy(e.target.checked)}
+                                                className="w-4 h-4 rounded accent-indigo-600"
+                                            />
+                                            <span className="text-xs text-[var(--text-secondary)]">
+                                                Selalu gunakan Proxy Server SoalGenius (atasi blokir CORS pada Nextcloud/NAS tanpa konfigurasi CORS)
+                                            </span>
+                                        </label>
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={handleTestWebDav}
+                                            disabled={isWebdavTesting}
+                                            className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-control)] border border-[var(--border-secondary)] bg-[var(--bg-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-semibold transition-all disabled:opacity-50"
+                                        >
+                                            {isWebdavTesting ? 'Menguji...' : 'Uji Koneksi WebDAV'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleSaveWebDav}
+                                            className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-control)] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-all shadow-xs"
+                                        >
+                                            <CheckIcon />
+                                            <span>Simpan & Hubungkan WebDAV</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* PROVIDER 3: DROPBOX */}
+                        {cloudProviderTab === 'dropbox' && (
                         <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-5">
                             <div className="border-b border-[var(--border-primary)] pb-3">
                                 <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
@@ -1767,7 +3204,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                                     value={inputPairingCode} 
                                                     onChange={(e) => setInputPairingCode(e.target.value)} 
                                                     className="flex-grow p-2 text-xs border border-[var(--border-secondary)] rounded-[var(--radius-control)] bg-[var(--bg-primary)] text-[var(--text-primary)] font-mono" 
-                                                    placeholder="Atau tempel teks kode pairing di sini..."
+                                                    placeholder="Atau tempel teks kode pairing di sini..." 
                                                 />
                                                 <button 
                                                     onClick={handleApplyPairingCode} 
@@ -1897,6 +3334,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                                 </div>
                             )}
                         </div>
+                        )}
                     </div>
                 )}
 
@@ -2057,6 +3495,17 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'template', on
                     </div>
                 )}
             </div>
+
+            {/* OpenRouter Model Browser Modal */}
+            <OpenRouterModelModal
+                isOpen={isModelModalOpen}
+                onClose={() => setIsModelModalOpen(false)}
+                currentModel={openRouterModel}
+                onSelectModel={(newModel) => {
+                    setOpenRouterModel(newModel);
+                    saveOpenRouterModel(newModel);
+                }}
+            />
         </div>
     );
 };

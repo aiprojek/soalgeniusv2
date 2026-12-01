@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { Settings } from '../types';
-import { TEMPLATE_PRESETS, TemplatePresetMeta, applyPresetToSettings } from '../lib/templatePresets';
+import { TEMPLATE_PRESETS, TemplatePresetMeta, applyPresetToSettings, getPresetById } from '../lib/templatePresets';
 import { 
     CloseIcon, CheckIcon, PaletteIcon, MortarboardIcon, 
     MoonStarsIcon, GlobeIcon, BuildingIcon, TreeIcon, SparklesIcon
@@ -13,40 +13,52 @@ interface TemplatePresetModalProps {
     onApplySettings: (newSettings: Settings) => void;
 }
 
+const resolveInitialTemplateStates = (settings: Settings) => {
+    const presetId: TemplatePresetMeta['id'] = settings.templatePreset || 'standard';
+    return {
+        presetId,
+        showBasmalah: settings.showBasmalah ?? (presetId === 'madrasah'),
+        showHamdalah: settings.showHamdalah ?? (presetId === 'madrasah'),
+        arabicOptionStyle: settings.arabicOptionStyle ?? (presetId === 'madrasah' ? 'hijaiyah' : 'latin'),
+        showPointsBadge: settings.showPointsBadge ?? (presetId === 'cambridge'),
+        stimulusStyle: settings.stimulusStyle ?? (presetId === 'kemendikbud' ? 'modern_card' : presetId === 'minimal' ? 'minimal' : 'bordered'),
+        headerStyle: settings.headerStyle ?? presetId,
+        dividerStyle: settings.dividerStyle ?? (presetId === 'kemendikbud' ? 'modern' : presetId === 'cambridge' || presetId === 'minimal' ? 'solid' : 'double'),
+    };
+};
+
 export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
     isOpen = true,
     onClose,
     currentSettings,
     onApplySettings
 }) => {
-    const [selectedPresetId, setSelectedPresetId] = useState<TemplatePresetMeta['id']>(
-        currentSettings.templatePreset || 'kemendikbud'
-    );
+    const initial = resolveInitialTemplateStates(currentSettings);
+    const [selectedPresetId, setSelectedPresetId] = useState<TemplatePresetMeta['id']>(initial.presetId);
     const [includeSampleHeaders, setIncludeSampleHeaders] = useState<boolean>(false);
     const [activeTab, setActiveTab] = useState<'presets' | 'customize'>('presets');
 
     // Customized local state for fine-tuning
-    const [customShowBasmalah, setCustomShowBasmalah] = useState<boolean>(
-        currentSettings.showBasmalah ?? false
-    );
-    const [customShowHamdalah, setCustomShowHamdalah] = useState<boolean>(
-        currentSettings.showHamdalah ?? false
-    );
-    const [customArabicOptionStyle, setCustomArabicOptionStyle] = useState<'latin' | 'hijaiyah'>(
-        currentSettings.arabicOptionStyle || 'latin'
-    );
-    const [customShowPointsBadge, setCustomShowPointsBadge] = useState<boolean>(
-        currentSettings.showPointsBadge ?? false
-    );
-    const [customStimulusStyle, setCustomStimulusStyle] = useState<'modern_card' | 'bordered' | 'minimal'>(
-        currentSettings.stimulusStyle || 'modern_card'
-    );
-    const [customHeaderStyle, setCustomHeaderStyle] = useState<'standard' | 'madrasah' | 'kemendikbud' | 'cambridge' | 'minimal'>(
-        currentSettings.headerStyle || 'kemendikbud'
-    );
-    const [customDividerStyle, setCustomDividerStyle] = useState<'double' | 'solid' | 'modern' | 'dashed'>(
-        currentSettings.dividerStyle || 'modern'
-    );
+    const [customShowBasmalah, setCustomShowBasmalah] = useState<boolean>(initial.showBasmalah);
+    const [customShowHamdalah, setCustomShowHamdalah] = useState<boolean>(initial.showHamdalah);
+    const [customArabicOptionStyle, setCustomArabicOptionStyle] = useState<'latin' | 'hijaiyah'>(initial.arabicOptionStyle);
+    const [customShowPointsBadge, setCustomShowPointsBadge] = useState<boolean>(initial.showPointsBadge);
+    const [customStimulusStyle, setCustomStimulusStyle] = useState<'modern_card' | 'bordered' | 'minimal'>(initial.stimulusStyle);
+    const [customHeaderStyle, setCustomHeaderStyle] = useState<'standard' | 'madrasah' | 'kemendikbud' | 'cambridge' | 'minimal'>(initial.headerStyle);
+    const [customDividerStyle, setCustomDividerStyle] = useState<'double' | 'solid' | 'modern' | 'dashed' | 'none'>(initial.dividerStyle);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const resolved = resolveInitialTemplateStates(currentSettings);
+        setSelectedPresetId(resolved.presetId);
+        setCustomShowBasmalah(resolved.showBasmalah);
+        setCustomShowHamdalah(resolved.showHamdalah);
+        setCustomArabicOptionStyle(resolved.arabicOptionStyle);
+        setCustomShowPointsBadge(resolved.showPointsBadge);
+        setCustomStimulusStyle(resolved.stimulusStyle);
+        setCustomHeaderStyle(resolved.headerStyle);
+        setCustomDividerStyle(resolved.dividerStyle);
+    }, [isOpen, currentSettings]);
 
     if (!isOpen) return null;
 
@@ -65,13 +77,13 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
     const handleSelectPreset = (preset: TemplatePresetMeta) => {
         setSelectedPresetId(preset.id);
         // Sync custom states with the chosen preset
-        if (preset.settings.showBasmalah !== undefined) setCustomShowBasmalah(preset.settings.showBasmalah);
-        if (preset.settings.showHamdalah !== undefined) setCustomShowHamdalah(preset.settings.showHamdalah);
-        if (preset.settings.arabicOptionStyle !== undefined) setCustomArabicOptionStyle(preset.settings.arabicOptionStyle);
-        if (preset.settings.showPointsBadge !== undefined) setCustomShowPointsBadge(preset.settings.showPointsBadge);
-        if (preset.settings.stimulusStyle !== undefined) setCustomStimulusStyle(preset.settings.stimulusStyle);
-        if (preset.settings.headerStyle !== undefined) setCustomHeaderStyle(preset.settings.headerStyle);
-        if (preset.settings.dividerStyle !== undefined) setCustomDividerStyle(preset.settings.dividerStyle);
+        setCustomShowBasmalah(preset.settings.showBasmalah ?? false);
+        setCustomShowHamdalah(preset.settings.showHamdalah ?? false);
+        setCustomArabicOptionStyle(preset.settings.arabicOptionStyle ?? 'latin');
+        setCustomShowPointsBadge(preset.settings.showPointsBadge ?? false);
+        setCustomStimulusStyle(preset.settings.stimulusStyle ?? 'bordered');
+        setCustomHeaderStyle(preset.settings.headerStyle ?? preset.id);
+        setCustomDividerStyle(preset.settings.dividerStyle ?? 'double');
     };
 
     const handleApply = () => {
@@ -81,14 +93,31 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
             });
             onApplySettings(newSettings);
         } else {
-            // Apply customized settings
-            const baseSettings = applyPresetToSettings(currentSettings, selectedPresetId, {
-                updateHeaderLines: includeSampleHeaders
-            });
+            const currentPresetId = currentSettings.templatePreset || 'standard';
+            const isSamePreset = selectedPresetId === currentPresetId;
+            let baseSettings: Settings;
+
+            if (isSamePreset) {
+                baseSettings = { ...currentSettings, templatePreset: selectedPresetId };
+                const preset = getPresetById(selectedPresetId);
+                if (includeSampleHeaders && preset.sampleHeaderLines && preset.sampleHeaderLines.length > 0) {
+                    baseSettings.examHeaderLines = preset.sampleHeaderLines.map(text => ({
+                        id: crypto.randomUUID(),
+                        text,
+                        sizeMode: 'auto',
+                        sizePt: 12,
+                    }));
+                }
+            } else {
+                baseSettings = applyPresetToSettings(currentSettings, selectedPresetId, {
+                    updateHeaderLines: includeSampleHeaders
+                });
+            }
+
             const customized: Settings = {
                 ...baseSettings,
                 showBasmalah: customShowBasmalah,
-                showHamdalah: customHamdalah,
+                showHamdalah: customShowHamdalah,
                 arabicOptionStyle: customArabicOptionStyle,
                 showPointsBadge: customShowPointsBadge,
                 stimulusStyle: customStimulusStyle,
@@ -110,7 +139,7 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
                 className="bg-[var(--bg-secondary)] border border-[var(--border-primary)] text-[var(--text-primary)] rounded-2xl w-full max-w-4xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"
             >
                 {/* Modal Header */}
-                <div className="p-4 sm:p-5 border-b border-[var(--border-primary)] flex items-center justify-between bg-[var(--bg-primary)]">
+                <div className="p-4 sm:p-5 border-b border-[var(--border-primary)] flex items-center justify-between bg-[var(--bg-primary)] shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0">
                             <PaletteIcon className="text-xl" />
@@ -131,7 +160,7 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
                 </div>
 
                 {/* Sub-Tabs: Galeri Preset vs Penyesuaian Detail */}
-                <div className="px-5 pt-3 pb-0 border-b border-[var(--border-primary)] bg-[var(--bg-secondary)] flex items-center gap-2">
+                <div className="px-5 pt-3 pb-0 border-b border-[var(--border-primary)] bg-[var(--bg-secondary)] flex items-center gap-2 shrink-0">
                     <button
                         id="tab-btn-presets"
                         onClick={() => setActiveTab('presets')}
@@ -158,7 +187,7 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
                 </div>
 
                 {/* Modal Body */}
-                <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
+                <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-6 custom-scrollbar">
                     {activeTab === 'presets' ? (
                         <>
                             {/* Preset Cards Grid */}
@@ -230,8 +259,13 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
                                     </div>
                                     <div className="flex flex-wrap gap-2 text-xs">
                                         <span className="px-2.5 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border-secondary)] font-mono">
-                                            Font: {selectedPreset.settings.fontFamily} ({selectedPreset.settings.fontSize}pt)
+                                            Font Soal: {selectedPreset.settings.fontFamily} ({selectedPreset.settings.fontSize}pt)
                                         </span>
+                                        {selectedPreset.settings.headerFontFamily && selectedPreset.settings.headerFontFamily !== 'inherit' && (
+                                            <span className="px-2.5 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border-secondary)] font-mono">
+                                                Font Kop: {selectedPreset.settings.headerFontFamily}
+                                            </span>
+                                        )}
                                         <span className="px-2.5 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border-secondary)]">
                                             Spasi: {selectedPreset.settings.lineSpacing}
                                         </span>
@@ -351,6 +385,23 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
 
                                         <div>
                                             <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                                                Gaya Identitas Siswa / Header
+                                            </label>
+                                            <select
+                                                value={customHeaderStyle}
+                                                onChange={(e) => setCustomHeaderStyle(e.target.value as any)}
+                                                className="w-full p-2 text-sm border border-[var(--border-secondary)] rounded-md bg-[var(--bg-secondary)] text-[var(--text-primary)]"
+                                            >
+                                                <option value="standard">Standar Dinas (Tabel + Kotak Nilai)</option>
+                                                <option value="kemendikbud">Kurikulum Merdeka (Kartu Modern)</option>
+                                                <option value="madrasah">Madrasah / Kemenag (Arab Ready)</option>
+                                                <option value="cambridge">Cambridge (Candidate & Centre Box)</option>
+                                                <option value="minimal">Eco-Compact (1 Baris Hemat Kertas)</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                                                 Gaya Garis Pembatas Kop Surat
                                             </label>
                                             <select
@@ -362,6 +413,7 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
                                                 <option value="modern">Garis Modern Gradasi Halus</option>
                                                 <option value="solid">Garis Tunggal Tegas (Single Solid)</option>
                                                 <option value="dashed">Garis Putus-Putus (Dashed)</option>
+                                                <option value="none">Tanpa Garis Pembatas</option>
                                             </select>
                                         </div>
                                     </div>
@@ -372,7 +424,7 @@ export const TemplatePresetModal: React.FC<TemplatePresetModalProps> = ({
                 </div>
 
                 {/* Modal Footer */}
-                <div className="p-4 sm:p-5 border-t border-[var(--border-primary)] flex flex-col sm:flex-row items-center justify-between gap-3 bg-[var(--bg-primary)]">
+                <div className="p-4 sm:p-5 border-t border-[var(--border-primary)] flex flex-col sm:flex-row items-center justify-between gap-3 bg-[var(--bg-primary)] shrink-0">
                     <div className="text-xs text-[var(--text-secondary)]">
                         Template dapat diubah kapan saja tanpa menghilangkan butir soal yang sudah ada.
                     </div>

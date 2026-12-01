@@ -144,8 +144,8 @@ const RichTextEditor: React.FC<{
         input.onchange = () => {
             if (input.files) {
                 const file = input.files[0];
-                if (file.size > 2 * 1024 * 1024) {
-                    addToast('Ukuran gambar asli tidak boleh melebihi 2MB.', 'error');
+                if (file.size > 15 * 1024 * 1024) {
+                    addToast('Ukuran gambar asli tidak boleh melebihi 15MB.', 'error');
                     return;
                 }
                 const reader = new FileReader();
@@ -158,6 +158,7 @@ const RichTextEditor: React.FC<{
                             const compressedBase64 = await compressImage(originalBase64);
                             const range = editor.getSelection(true);
                             editor.insertEmbed(range.index, 'image', compressedBase64);
+                            addToast('Gambar berhasil dioptimalkan.', 'success');
                         } catch (error) {
                             console.error("Image compression failed:", error);
                             addToast('Gagal mengompres gambar. Gambar asli disisipkan.', 'error');
@@ -1778,7 +1779,7 @@ const EditorView: React.FC<{ examId: string; onBack: () => void; onPreview?: () 
             {isBankModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
                     <div className="bg-[var(--bg-secondary)] border border-[var(--border-primary)] w-full max-w-4xl h-[85vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scale-in">
-                         <div className="px-5 py-3.5 border-b border-[var(--border-primary)] flex justify-between items-center bg-[var(--bg-tertiary)]/50">
+                         <div className="px-5 py-3.5 border-b border-[var(--border-primary)] flex justify-between items-center bg-[var(--bg-tertiary)]/50 shrink-0">
                             <div className="flex items-center gap-2.5">
                                 <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400">
                                     <BankIcon className="text-base" />
@@ -1795,7 +1796,7 @@ const EditorView: React.FC<{ examId: string; onBack: () => void; onPreview?: () 
                                 <CloseIcon className="text-base" />
                             </button>
                         </div>
-                        <div className="flex-grow overflow-hidden p-3 sm:p-4">
+                        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4">
                             <QuestionBankView isModalMode={true} onAddQuestions={handleAddFromBank} onClose={() => setBankModalOpen(false)} />
                         </div>
                     </div>

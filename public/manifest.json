@@ -1,8 +1,10 @@
 {
+  "id": "./",
   "name": "SoalGenius",
   "short_name": "SoalGenius",
-  "description": "An application to help teachers create exam questions easily without worrying about formatting. It provides a simple editor, a live preview, and options to print or export the exam as a self-contained HTML file.",
+  "description": "Aplikasi pembuat soal ujian offline-first untuk pendidik dengan editor kaya, pratinjau cetak, bank soal, dan sinkronisasi cloud.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f1f5f9",
   "theme_color": "#3b82f6",
@@ -12,7 +14,7 @@
       "src": "./icon.svg",
       "type": "image/svg+xml",
       "sizes": "144x144 192x192 512x512 1024x1024 4096x4096",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

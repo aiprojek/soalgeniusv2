@@ -4,7 +4,7 @@ import {
     ShieldCheckIcon, StackIcon, DropboxIcon, LayoutSplitIcon,
     WordIcon, FileSpreadsheetIcon, QrCodeIcon, MoonStarsIcon,
     SearchIcon, CheckIcon, ServerIcon, FileCodeIcon, ArchiveIcon,
-    BankIcon, BoldIcon, EditIcon
+    BankIcon, BoldIcon, EditIcon, LightningIcon
 } from '../../components/Icons';
 import type { View } from '../../App';
 import type { HelpTab } from '../HelpView';
@@ -114,6 +114,24 @@ const FeaturesTab: React.FC<FeaturesTabProps> = ({ searchQuery = '', onClearSear
             keywords: ['ljk', 'koreksi', 'scan', 'kamera', 'webcam', 'rekap', 'nilai', 'analisis butir']
         },
         {
+            id: 'ai-question-generator-feature',
+            category: 'EDITOR',
+            title: 'AI Generator Soal (Multi-Provider)',
+            badge: 'Kecerdasan Buatan',
+            badgeColor: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800',
+            icon: StarsIcon,
+            description: 'Pembuatan draf butir soal otomatis berbasis materi, jenjang kelas, dan tingkat kesulitan HOTS dengan 3 pilihan penyedia AI.',
+            highlights: [
+                '3 Penyedia: Pollinations.ai (gratis tanpa kunci), OpenRouter (BYOK), & Google Gemini',
+                'Dukungan ragam soal: Pilihan Ganda, Esai/Uraian, Isian Singkat, & Benar/Salah',
+                'Penetapan otomatis opsi pilihan jawaban dan master kunci jawaban',
+                'Pengaturan penyedia default terpusat di menu Pengaturan'
+            ],
+            actionLabel: 'Buka Editor Naskah',
+            actionView: 'editor',
+            keywords: ['ai', 'generator', 'kecerdasan buatan', 'pollinations', 'openrouter', 'gemini', 'otomatis', 'hots', 'kunci jawaban']
+        },
+        {
             id: 'rich-questions-katex',
             category: 'EDITOR',
             title: '8 Tipe Soal & Rumus KaTeX',
@@ -148,18 +166,18 @@ const FeaturesTab: React.FC<FeaturesTabProps> = ({ searchQuery = '', onClearSear
         {
             id: 'rtl-arabic-support',
             category: 'EDITOR',
-            title: 'Dukungan RTL & Bahasa Arab',
-            badge: 'Pendidikan Islam & Bahasa',
+            title: 'Tipografi Lanjutan, RTL & 12 Font Arab',
+            badge: 'Tipografi & Madrasah',
             badgeColor: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
             icon: MoonStarsIcon,
-            description: 'Dukungan penuh penulisan naskah bahasa Arab dari kanan ke kiri (RTL) dengan tipografi otentik dan penomoran opsi Hijaiyah.',
+            description: 'Pengaturan font terpisah antara Kop Surat, Naskah Soal (padanan MS Office Google Fonts), serta 12 pilihan font Arab & RTL.',
             highlights: [
-                'Arah teks kanan-ke-kiri (Right-To-Left) otomatis & rapi',
-                'Font kaligrafi formal Amiri & Aref Ruqaa berkualitas tinggi',
-                'Penomoran opsi dengan abjad Hijaiyah (أ, ب, ج, د, هـ)',
-                'Konversi angka desimal ke digit angka Arab timur (١, ٢, ٣, ٤)'
+                'Font Kop Surat dapat dibedakan dari Font Naskah Soal',
+                'Google Fonts padanan Microsoft Office: Tinos (Times New Roman), Arimo (Arial), Carlito (Calibri), Caladea (Cambria)',
+                '12 Font Arab pilihan: Amiri, Amiri Quran, Scheherazade New, Noto Naskh/Kufi Arabic, Cairo, Tajawal, Reem Kufi, Lateef, Harmattan, Aref Ruqaa',
+                'Arah teks RTL kanan-ke-kiri, abjad Hijaiyah (أ, ب, ج, د), & digit Arab timur (١, ٢, ٣)'
             ],
-            keywords: ['rtl', 'arab', 'arabic', 'hijaiyah', 'amiri', 'madrasah', 'kemenag', 'bahasa arab']
+            keywords: ['rtl', 'arab', 'arabic', 'hijaiyah', 'amiri', 'scheherazade', 'cairo', 'kufi', 'tinos', 'carlito', 'arimo', 'font', 'kop', 'madrasah']
         },
         {
             id: 'packet-generator',
@@ -262,9 +280,45 @@ const FeaturesTab: React.FC<FeaturesTabProps> = ({ searchQuery = '', onClearSear
             keywords: ['arsip', 'koleksi', 'manajemen', 'mapel', 'kelas', 'backup', 'draft', 'status']
         },
         {
+            id: 'cloudflare-realtime-sync',
+            category: 'STORAGE',
+            title: 'Sinkronisasi Realtime Cloudflare R2 + D1',
+            badge: 'Realtime Sync',
+            badgeColor: 'bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-300 border border-orange-200 dark:border-orange-800',
+            icon: LightningIcon,
+            description: 'Sinkronisasi multi-perangkat secara realtime berbasis Cloudflare Worker dengan pelacakan revisi cepat D1 dan penyimpanan R2.',
+            highlights: [
+                'Auto-Push otomatis 3 detik setelah perubahan lokal & polling live',
+                'Metadata revisi & riwayat tersimpan ringan di Cloudflare D1',
+                'Snapshot arsip soal & gambar tersimpan aman di Cloudflare R2',
+                'Dilengkapi template SQL D1 & kode Worker siap copy-paste'
+            ],
+            actionLabel: 'Atur Cloudflare R2 + D1',
+            actionView: 'settings',
+            keywords: ['cloudflare', 'r2', 'd1', 'realtime', 'sync', 'worker', 'cloud', 'multi perangkat']
+        },
+        {
+            id: 'webdav-cloud-sync',
+            category: 'STORAGE',
+            title: 'Sinkronisasi WebDAV (Nextcloud / OwnCloud / NAS)',
+            badge: 'Server Mandiri',
+            badgeColor: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800',
+            icon: ServerIcon,
+            description: 'Cadangkan dan sinkronkan seluruh database naskah ujian ke server Nextcloud, OwnCloud, Koofr, atau NAS sekolah via WebDAV.',
+            highlights: [
+                'Kompatibel dengan Nextcloud, OwnCloud, Synology NAS, & Koofr',
+                'Dukungan otomatis Proxy Server untuk mengatasi blokir CORS browser',
+                'Deteksi berkas server lebih baru saat aplikasi dibuka',
+                'Opsi sinkronisasi otomatis setelah penyimpanan perubahan'
+            ],
+            actionLabel: 'Atur Koneksi WebDAV',
+            actionView: 'settings',
+            keywords: ['webdav', 'nextcloud', 'owncloud', 'nas', 'synology', 'koofr', 'cloud', 'backup']
+        },
+        {
             id: 'dropbox-sync',
             category: 'STORAGE',
-            title: 'Sinkronisasi Dropbox & Cloud Backup',
+            title: 'Sinkronisasi Dropbox & QR Pairing',
             badge: 'Cloud Sync Aman',
             badgeColor: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800',
             icon: DropboxIcon,
@@ -282,18 +336,18 @@ const FeaturesTab: React.FC<FeaturesTabProps> = ({ searchQuery = '', onClearSear
         {
             id: 'privacy-offline-first',
             category: 'STORAGE',
-            title: 'Privasi & Mode Offline Guru',
-            badge: 'Tanpa Server',
+            title: 'Privasi, Mode Offline & Auto-Update PWA',
+            badge: 'Offline + Auto-Update',
             badgeColor: 'bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-300 border border-teal-200 dark:border-teal-800',
             icon: ShieldCheckIcon,
-            description: 'Seluruh naskah soal dan data siswa diproses secara lokal di peramban Anda menggunakan database IndexedDB tanpa risiko bocor.',
+            description: 'Seluruh naskah soal diproses lokal di browser via IndexedDB, bekerja offline sebagai PWA, dan otomatis memperbarui versi terbaru.',
             highlights: [
-                'Bekerja lancar tanpa koneksi internet (PWA)',
+                'Pembaruan otomatis (Auto-Update) bagi pengguna lama & PWA terinstal',
+                'Bekerja lancar tanpa koneksi internet dengan cache per-build',
                 'Data tersimpan aman di penyimpanan internal browser (Dexie.js)',
-                'Bebas risiko kebocoran naskah ujian rahasia sekolah',
-                'Dukungan ekspor & impor backup arsip lengkap'
+                'Dukungan ekspor & impor backup arsip JSON lengkap'
             ],
-            keywords: ['offline', 'privasi', 'indexeddb', 'dexie', 'pwa', 'keamanan', 'lokal']
+            keywords: ['offline', 'privasi', 'indexeddb', 'dexie', 'pwa', 'auto update', 'keamanan', 'lokal']
         },
         {
             id: 'multi-export-formats',
@@ -302,14 +356,14 @@ const FeaturesTab: React.FC<FeaturesTabProps> = ({ searchQuery = '', onClearSear
             badge: 'Kompatibilitas',
             badgeColor: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800',
             icon: WordIcon,
-            description: 'Cetak langsung ke PDF resolusi tinggi, ekspor dokumen Word (.docx), atau simpan berkas HTML mandiri untuk arsip web.',
+            description: 'Cetak langsung ke PDF resolusi tinggi, ekspor dokumen Word (.docx) dengan pemetaan font MS Office otomatis, atau simpan HTML mandiri.',
             highlights: [
-                'Cetak PDF resolusi tinggi dengan layout presisi milimeter',
-                'Ekspor naskah dan kunci jawaban ke Microsoft Word (.docx)',
-                'Ekspor berkas HTML mandiri untuk arsip web & pratinjau browser',
+                'Cetak PDF resolusi tinggi dengan font Kop, Soal, & Arab terpisah',
+                'Ekspor Word (.docx) otomatis memetakan font ke Times New Roman, Arial, Calibri, Cambria, & Arab CS',
+                'Ekspor berkas HTML mandiri lengkap dengan Google Fonts & KaTeX',
                 'Ekspor lembar kunci jawaban dan rubrik penilaian terpisah'
             ],
-            keywords: ['ekspor', 'word', 'docx', 'pdf', 'html', 'cetak', 'kunci jawaban', 'format', 'kop']
+            keywords: ['ekspor', 'word', 'docx', 'pdf', 'html', 'cetak', 'kunci jawaban', 'format', 'kop', 'font', 'times new roman', 'calibri']
         }
     ];
 

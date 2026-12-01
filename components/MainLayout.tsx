@@ -1,11 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { View } from '../App';
 import { useModal } from '../contexts/ModalContext';
 import { useToast } from '../contexts/ToastContext';
-import { isDropboxConnected, uploadToDropbox, downloadFromDropbox } from '../lib/dropbox';
+import {
+    getActiveCloudProviders,
+    uploadToAllConnectedClouds,
+    downloadFromPrimaryCloud,
+    ActiveCloudProviders
+} from '../lib/cloudSync';
+import { getCloudflareConfig } from '../lib/cloudflareSync';
 import { 
     ArchiveIcon, BankIcon, SettingsIcon, HelpIcon, GlobeIcon,
-    CloudUploadIcon, CloudDownloadIcon, DropboxIcon, CloudCheckIcon
+    CloudUploadIcon, CloudDownloadIcon, DropboxIcon, CloudCheckIcon, LightningIcon
 } from './Icons';
 
 const MainLayout: React.FC<{
@@ -14,7 +20,9 @@ const MainLayout: React.FC<{
     onNavigate: (view: View) => void;
     onOpenCloudSettings?: () => void;
 }> = ({ children, currentView, onNavigate, onOpenCloudSettings }) => {
-    const [hasDropbox, setHasDropbox] = useState(false);
+    const [activeClouds, setActiveClouds] = useState<ActiveCloudProviders>(() => getActiveCloudProviders());
+    const [isCfRealtime, setIsCfRealtime] = useState(false);
+    const [isSyncBusy, setIsSyncBusy] = useState(false);
     
     // Cloud Menu State
     const [isCloudMenuOpen, setIsCloudMenuOpen] = useState(false);
@@ -23,10 +31,26 @@ const MainLayout: React.FC<{
     const { showConfirm } = useModal();
     const { addToast } = useToast();
 
-    // Check Dropbox status on mount and whenever sidebar/header interacts
+    const refreshCloudStatus = useCallback(() => {
+        const providers = getActiveCloudProviders();
+        setActiveClouds(providers);
+        setIsCfRealtime(providers.cloudflare && getCloudflareConfig().realtimeEnabled);
+    }, []);
+
+    // Check cloud provider status on mount, navigation, and sync events
     useEffect(() => {
-        setHasDropbox(isDropboxConnected());
-    }, [currentView, isCloudMenuOpen]);
+        refreshCloudStatus();
+    }, [currentView, isCloudMenuOpen, refreshCloudStatus]);
+
+    useEffect(() => {
+        const handleSyncEvent = () => refreshCloudStatus();
+        window.addEventListener('soalgenius:cloud-pulled', handleSyncEvent);
+        window.addEventListener('soalgenius:cloud-config-changed', handleSyncEvent);
+        return () => {
+            window.removeEventListener('soalgenius:cloud-pulled', handleSyncEvent);
+            window.removeEventListener('soalgenius:cloud-config-changed', handleSyncEvent);
+        };
+    }, [refreshCloudStatus]);
 
     // Handle Click Outside for Cloud Menu
     useEffect(() => {
@@ -43,20 +67,33 @@ const MainLayout: React.FC<{
         };
     }, [isCloudMenuOpen]);
 
-    // --- Dropbox Actions ---
+    const connectedNames: string[] = [];
+    if (activeClouds.cloudflare) connectedNames.push('Cloudflare R2+D1');
+    if (activeClouds.webdav) connectedNames.push('WebDAV');
+    if (activeClouds.dropbox) connectedNames.push('Dropbox');
+
+    // --- Unified Cloud Actions ---
     const handleCloudUpload = async () => {
         setIsCloudMenuOpen(false);
         showConfirm({
-            title: "Update ke Cloud (Upload)",
-            content: "Ini akan menimpa file backup di Dropbox Anda dengan data dari perangkat ini. Lanjutkan?",
-            confirmLabel: "Upload",
+            title: "Sinkronkan ke Cloud (Upload)",
+            content: `Ini akan mengunggah data terbaru ke ${connectedNames.join(', ')}. Lanjutkan?`,
+            confirmLabel: "Upload Sekarang",
             onConfirm: async () => {
+                setIsSyncBusy(true);
                 try {
-                    addToast('Mengupload ke Dropbox...', 'info');
-                    await uploadToDropbox();
-                    addToast('Berhasil update data ke Dropbox.', 'success');
+                    addToast('Mengunggah data ke cloud...', 'info');
+                    const { succeeded, failed } = await uploadToAllConnectedClouds();
+                    if (succeeded.length > 0) {
+                        addToast(`Berhasil sinkron ke ${succeeded.join(', ')}.`, 'success');
+                    }
+                    if (failed.length > 0) {
+                        addToast(`Sebagian gagal: ${failed.join(' | ')}`, 'error');
+                    }
                 } catch (error: any) {
-                    addToast(error.message, 'error');
+                    addToast(error?.message || 'Gagal upload ke cloud.', 'error');
+                } finally {
+                    setIsSyncBusy(false);
                 }
             }
         });
@@ -64,19 +101,22 @@ const MainLayout: React.FC<{
 
     const handleCloudDownload = async () => {
         setIsCloudMenuOpen(false);
+        const primaryName = connectedNames[0] || 'Cloud';
         showConfirm({
-            title: "Restore dari Cloud (Download)",
-            content: "PERINGATAN: Semua data di perangkat ini akan DITIMPA dengan data dari Dropbox. Pastikan Anda sudah backup data lokal jika perlu.",
+            title: `Restore dari ${primaryName}`,
+            content: `PERINGATAN: Semua data di perangkat ini akan DITIMPA dengan data terbaru dari ${primaryName}. Pastikan Anda sudah backup jika diperlukan.`,
             confirmVariant: 'danger',
-            confirmLabel: "Download & Timpa",
+            confirmLabel: "Unduh & Timpa",
             onConfirm: async () => {
+                setIsSyncBusy(true);
                 try {
-                    addToast('Mengunduh dari Dropbox...', 'info');
-                    await downloadFromDropbox();
-                    addToast('Data berhasil dipulihkan. Memuat ulang...', 'success');
-                    setTimeout(() => window.location.reload(), 1500);
+                    addToast(`Mengunduh data dari ${primaryName}...`, 'info');
+                    const providerName = await downloadFromPrimaryCloud();
+                    addToast(`Data berhasil dipulihkan dari ${providerName}.`, 'success');
                 } catch (error: any) {
-                    addToast(error.message, 'error');
+                    addToast(error?.message || 'Gagal memulihkan data dari cloud.', 'error');
+                } finally {
+                    setIsSyncBusy(false);
                 }
             }
         });
@@ -98,9 +138,6 @@ const MainLayout: React.FC<{
         { id: 'settings', label: 'Pengaturan', icon: SettingsIcon, action: () => onNavigate('settings') },
         { id: 'help', label: 'Bantuan', icon: HelpIcon, action: handleHelp },
     ];
-
-    const rawBuildVersion = (import.meta as any).env?.VITE_APP_BUILD_VERSION;
-    const buildVersion = rawBuildVersion ? `Build ${rawBuildVersion}` : 'v1.4.0 (Latest)';
 
     return (
         <div className="app-shell-page min-h-screen flex flex-col">
@@ -141,34 +178,54 @@ const MainLayout: React.FC<{
                             {/* Cloud Sync Header Button */}
                             <div className="relative" ref={cloudMenuRef}>
                                 <button 
-                                    onClick={() => hasDropbox ? setIsCloudMenuOpen(!isCloudMenuOpen) : handleOpenCloudSettingsClick()}
-                                    className={`app-control p-2 transition-colors sm:p-2.5 ${hasDropbox ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}
-                                    title={hasDropbox ? "Cloud Sync" : "Hubungkan ke Dropbox"}
+                                    onClick={() => activeClouds.anyConnected ? setIsCloudMenuOpen(!isCloudMenuOpen) : handleOpenCloudSettingsClick()}
+                                    disabled={isSyncBusy}
+                                    className={`app-control relative p-2 transition-colors sm:p-2.5 ${activeClouds.anyConnected ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}
+                                    title={activeClouds.anyConnected ? `Cloud Sync (${connectedNames.join(', ')})` : "Atur Sinkronisasi Cloud"}
                                 >
-                                    <DropboxIcon className="text-lg sm:text-xl" />
-                                    {hasDropbox && <span className="absolute top-1 right-1 w-2 h-2 bg-green-500 rounded-full border border-white dark:border-slate-800"></span>}
+                                    {activeClouds.anyConnected ? <CloudCheckIcon className="text-lg sm:text-xl" /> : <DropboxIcon className="text-lg sm:text-xl" />}
+                                    {activeClouds.anyConnected && (
+                                        <span className={`absolute top-1 right-1 w-2 h-2 rounded-full border border-white dark:border-slate-800 ${isCfRealtime ? 'bg-emerald-500 animate-pulse' : 'bg-green-500'}`}></span>
+                                    )}
                                 </button>
 
                                 {/* Dropdown Menu */}
-                                {isCloudMenuOpen && hasDropbox && (
-                                    <div className="absolute right-0 mt-2 w-64 bg-[var(--bg-secondary)] rounded-2xl border border-[var(--border-primary)] z-20 overflow-hidden" style={{ boxShadow: 'var(--shadow-soft)' }}>
-                                        <div className="p-3 border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center gap-2">
-                                            <CloudCheckIcon className="text-green-600" />
-                                            <span className="text-sm font-semibold text-[var(--text-primary)]">Terhubung ke Cloud</span>
+                                {isCloudMenuOpen && activeClouds.anyConnected && (
+                                    <div className="absolute right-0 mt-2 w-72 bg-[var(--bg-secondary)] rounded-2xl border border-[var(--border-primary)] z-20 overflow-hidden" style={{ boxShadow: 'var(--shadow-soft)' }}>
+                                        <div className="p-3 border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] space-y-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <CloudCheckIcon className="text-green-600" />
+                                                    <span className="text-sm font-semibold text-[var(--text-primary)]">Sinkronisasi Cloud Aktif</span>
+                                                </div>
+                                                {isCfRealtime && (
+                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                                                        <LightningIcon className="text-[10px]" />
+                                                        Realtime
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="flex flex-wrap gap-1">
+                                                {connectedNames.map((name) => (
+                                                    <span key={name} className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border-primary)] text-[var(--text-secondary)]">
+                                                        {name}
+                                                    </span>
+                                                ))}
+                                            </div>
                                         </div>
                                         <div className="p-2 space-y-1">
-                                            <button onClick={handleCloudUpload} className="w-full text-left flex items-center gap-3 px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-md">
+                                            <button onClick={handleCloudUpload} disabled={isSyncBusy} className="w-full text-left flex items-center gap-3 px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-md disabled:opacity-50">
                                                 <CloudUploadIcon className="text-blue-500" />
                                                 <div className="flex flex-col">
-                                                    <span className="font-medium text-[var(--text-primary)]">Update ke Cloud</span>
-                                                    <span className="text-[10px] text-[var(--text-muted)]">Upload data lokal</span>
+                                                    <span className="font-medium text-[var(--text-primary)]">Sinkronkan ke Cloud</span>
+                                                    <span className="text-[10px] text-[var(--text-muted)]">Upload ke semua layanan terhubung</span>
                                                 </div>
                                             </button>
-                                            <button onClick={handleCloudDownload} className="w-full text-left flex items-center gap-3 px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-md">
+                                            <button onClick={handleCloudDownload} disabled={isSyncBusy} className="w-full text-left flex items-center gap-3 px-3 py-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-md disabled:opacity-50">
                                                 <CloudDownloadIcon className="text-green-500" />
                                                 <div className="flex flex-col">
-                                                    <span className="font-medium text-[var(--text-primary)]">Restore dari Cloud</span>
-                                                    <span className="text-[10px] text-[var(--text-muted)]">Ambil data backup</span>
+                                                    <span className="font-medium text-[var(--text-primary)]">Pulihkan dari Cloud</span>
+                                                    <span className="text-[10px] text-[var(--text-muted)]">Ambil dari {connectedNames[0]}</span>
                                                 </div>
                                             </button>
                                         </div>

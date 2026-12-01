@@ -211,7 +211,7 @@ export const CreateExamFromBankModal: React.FC<CreateExamFromBankModalProps> = (
                 aria-labelledby="create-exam-title"
             >
                 {/* Header Modal */}
-                <div className="px-5 py-4 border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3">
+                <div className="px-5 py-4 border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3 shrink-0">
                     <div className="flex items-center gap-2.5">
                         <div className="w-9 h-9 rounded-xl bg-[var(--bg-accent)] text-[var(--text-on-accent)] flex items-center justify-center shadow-xs">
                             <SparklesIcon className="text-base" />
@@ -236,7 +236,7 @@ export const CreateExamFromBankModal: React.FC<CreateExamFromBankModalProps> = (
                 </div>
 
                 {/* Body Content (Scrollable) */}
-                <div className="p-5 sm:p-6 overflow-y-auto space-y-6 scrollbar-thin">
+                <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto space-y-6 custom-scrollbar">
                     
                     {/* Bagian 1: Informasi Identitas Ujian */}
                     <div className="space-y-3">
@@ -421,7 +421,7 @@ export const CreateExamFromBankModal: React.FC<CreateExamFromBankModalProps> = (
                 </div>
 
                 {/* Footer Modal Actions */}
-                <div className="px-5 py-3.5 border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3 flex-wrap">
+                <div className="px-5 py-3.5 border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3 flex-wrap shrink-0">
                     <div className="text-xs text-[var(--text-secondary)]">
                         Total: <span className="font-extrabold text-[var(--text-primary)]">{totalQuestionsCount} Butir Soal</span> dalam <span className="font-extrabold text-[var(--text-primary)]">{sections.length} Bagian</span>
                     </div>

@@ -13,7 +13,7 @@ interface AiImagePromptModalProps {
 const AiImagePromptModal: React.FC<AiImagePromptModalProps> = ({ isOpen, onClose, onSubmit, direction = 'ltr' }) => {
     const [prompt, setPrompt] = useState('');
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    const T = getTranslations(direction);
+    const T = getTranslations(direction as 'ltr' | 'rtl');
 
     useEffect(() => {
         if (isOpen) {

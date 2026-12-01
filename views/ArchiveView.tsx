@@ -353,6 +353,14 @@ const ArchiveView: React.FC<{
 
     useEffect(() => { loadData(); }, [loadData]);
 
+    useEffect(() => {
+        const handleCloudPulled = () => {
+            loadData();
+        };
+        window.addEventListener('soalgenius:cloud-pulled', handleCloudPulled);
+        return () => window.removeEventListener('soalgenius:cloud-pulled', handleCloudPulled);
+    }, [loadData]);
+
     // --- Folder Logic ---
     const handleSaveFolder = async () => {
         if (!folderNameInput.trim()) return;

@@ -34,7 +34,9 @@ import {
     TagIcon,
     EyeIcon,
     UndoIcon,
-    CloseIcon
+    CloseIcon,
+    StarsIcon,
+    LightningIcon
 } from '../components/Icons';
 import { sanitizeRichHtml, stripHtml } from '../lib/utils';
 import ReactQuill from 'react-quill';
@@ -43,6 +45,8 @@ import MathModal from '../components/MathModal';
 import AiImagePromptModal from '../components/AiImagePromptModal';
 import { CreateExamFromBankModal } from '../components/CreateExamFromBankModal';
 import { BulkEditBankModal } from '../components/BulkEditBankModal';
+import AiGeneratorModal from '../components/AiGeneratorModal';
+import SmartImportModal from '../components/SmartImportModal';
 
 interface QuestionBankViewProps {
   isModalMode?: boolean;
@@ -160,6 +164,8 @@ const createInitialTableData = (rows = 3, cols = 3): TableData => {
     };
 };
 
+const ReactQuillComponent = ReactQuill as any;
+
 /** Rich Text Editor with Math & AI Image Support */
 const BankRichTextEditor: React.FC<{ 
     value: string; 
@@ -168,7 +174,7 @@ const BankRichTextEditor: React.FC<{
     isOption?: boolean;
     direction?: 'ltr' | 'rtl';
 }> = ({ value, onChange, placeholder, isOption = false, direction = 'ltr' }) => {
-    const quillRef = useRef<ReactQuill>(null);
+    const quillRef = useRef<any>(null);
     const { addToast } = useToast();
     const [isMathModalOpen, setIsMathModalOpen] = useState(false);
     const [isAiImageModalOpen, setIsAiImageModalOpen] = useState(false);
@@ -213,8 +219,8 @@ const BankRichTextEditor: React.FC<{
         input.onchange = () => {
             if (input.files && input.files[0]) {
                 const file = input.files[0];
-                if (file.size > 3 * 1024 * 1024) {
-                    addToast('Ukuran gambar tidak boleh melebihi 3MB.', 'error');
+                if (file.size > 15 * 1024 * 1024) {
+                    addToast('Ukuran gambar tidak boleh melebihi 15MB.', 'error');
                     return;
                 }
                 const reader = new FileReader();
@@ -333,8 +339,8 @@ const BankRichTextEditor: React.FC<{
 
     return (
         <div className={`so-genius-quill-wrapper ${isOption ? "so-genius-quill-option-wrapper" : ""} ${direction === 'rtl' ? 'so-genius-quill-rtl' : 'so-genius-quill-ltr'} w-full`} dir={direction}>
-            <ReactQuill 
-                ref={quillRef} 
+            <ReactQuillComponent 
+                ref={quillRef as any} 
                 theme="snow" 
                 value={value || ''} 
                 onChange={handleChange} 
@@ -799,6 +805,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     const [formTableChoiceAnswerKey, setFormTableChoiceAnswerKey] = useState<{ [rowId: string]: any }>({});
     const [isSavingForm, setIsSavingForm] = useState<boolean>(false);
 
+    // AI & Smart Import State for Bank Soal
+    const [isAiModalOpen, setIsAiModalOpen] = useState<boolean>(false);
+    const [isSmartImportOpen, setIsSmartImportOpen] = useState<boolean>(false);
+    const [aiTargetMode, setAiTargetMode] = useState<'batch-save' | 'fill-form'>('batch-save');
+
     const loadBank = useCallback(async () => {
         setIsLoading(true);
         try {
@@ -814,6 +825,14 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
     useEffect(() => {
         loadBank();
+    }, [loadBank]);
+
+    useEffect(() => {
+        const handleCloudPulled = () => {
+            loadBank();
+        };
+        window.addEventListener('soalgenius:cloud-pulled', handleCloudPulled);
+        return () => window.removeEventListener('soalgenius:cloud-pulled', handleCloudPulled);
     }, [loadBank]);
 
     const resetForm = useCallback(() => {
@@ -847,7 +866,91 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
     const handleStartCreate = () => {
         resetForm();
+        if (subjectFilter) setFormSubject(subjectFilter);
+        if (classFilter) setFormClass(classFilter);
         setActiveTab('create');
+    };
+
+    // Handler for questions generated from AI (Pollinations, OpenRouter, Gemini)
+    const handleAiQuestionsGenerated = async (questions: Question[]) => {
+        if (!questions || questions.length === 0) return;
+
+        if (aiTargetMode === 'fill-form') {
+            const firstQ = questions[0];
+            setFormType(firstQ.type || QuestionType.MULTIPLE_CHOICE);
+            setFormText(firstQ.text || '');
+            if (firstQ.choices && firstQ.choices.length > 0) {
+                setFormChoices(firstQ.choices);
+            }
+            setFormAnswerKey(firstQ.answerKey || '');
+
+            if (questions.length > 1) {
+                const rest = questions.slice(1);
+                const targetSubject = formSubject.trim() || 'Umum';
+                const targetClass = formClass.trim() || 'Semua Kelas';
+                try {
+                    for (const q of rest) {
+                        await saveQuestionToBank(q, { subject: targetSubject, class: targetClass });
+                    }
+                    await loadBank();
+                    addToast(`Butir ke-1 dimuat ke formulir. ${rest.length} butir lainnya langsung tersimpan ke Bank Soal (${targetSubject} • ${targetClass}).`, 'success');
+                } catch (err) {
+                    console.error('Gagal menyimpan sisa soal AI ke bank:', err);
+                }
+            } else {
+                addToast('Draf butir soal dari AI berhasil dimuat ke formulir editor. Silakan periksa dan simpan.', 'success');
+            }
+        } else {
+            // 'batch-save' mode: save all generated questions directly to Bank Soal
+            setIsSavingForm(true);
+            try {
+                const targetSubject = formSubject.trim() || (subjectFilter || 'Umum');
+                const targetClass = formClass.trim() || (classFilter || 'Semua Kelas');
+
+                for (const q of questions) {
+                    await saveQuestionToBank(q, {
+                        subject: targetSubject,
+                        class: targetClass
+                    });
+                }
+
+                await loadBank();
+                setActiveTab('list');
+                addToast(`Berhasil menambahkan ${questions.length} butir soal dari AI ke Bank Soal (${targetSubject} • ${targetClass})!`, 'success');
+            } catch (error) {
+                console.error('Gagal menyimpan butir soal AI ke Bank Soal:', error);
+                addToast('Gagal menyimpan butir soal ke Bank Soal.', 'error');
+            } finally {
+                setIsSavingForm(false);
+            }
+        }
+    };
+
+    // Handler for questions parsed from Word / PDF via Smart Import
+    const handleSmartImportQuestions = async (questions: Question[]) => {
+        if (!questions || questions.length === 0) return;
+
+        setIsSavingForm(true);
+        try {
+            const targetSubject = formSubject.trim() || (subjectFilter || 'Umum');
+            const targetClass = formClass.trim() || (classFilter || 'Semua Kelas');
+
+            for (const q of questions) {
+                await saveQuestionToBank(q, {
+                    subject: targetSubject,
+                    class: targetClass
+                });
+            }
+
+            await loadBank();
+            setActiveTab('list');
+            addToast(`Berhasil mengimpor ${questions.length} butir soal dari dokumen ke Bank Soal (${targetSubject} • ${targetClass})!`, 'success');
+        } catch (error) {
+            console.error('Gagal mengimpor butir soal ke Bank Soal:', error);
+            addToast('Gagal mengimpor butir soal ke Bank Soal.', 'error');
+        } finally {
+            setIsSavingForm(false);
+        }
     };
 
     const handleStartEdit = (bq: BankQuestion) => {
@@ -1028,8 +1131,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         appendTags?: boolean;
     }) => {
         try {
-            const ids = Array.from(selectedQuestionIds);
-            const count = await updateMultipleBankQuestions(ids, updates);
+            const ids = Array.from(selectedQuestionIds) as string[];
+            const count = await updateMultipleBankQuestions(ids, updates as any);
             addToast(`Berhasil memperbarui ${count} butir soal secara massal!`, 'success');
             setSelectedQuestionIds(new Set());
             await loadBank();
@@ -1092,10 +1195,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     }, [bank, searchTerm, subjectFilter, classFilter, typeFilter]);
 
     return (
-        <div className={isModalMode ? 'flex flex-col h-full space-y-4' : 'w-full flex flex-col space-y-5 pb-8 animate-fade-in'}>
+        <div className={isModalMode ? 'flex flex-col h-full min-h-0 space-y-3 sm:space-y-4' : 'w-full flex flex-col space-y-5 pb-8 animate-fade-in'}>
             
             {/* Header Card with Clean Responsive Action Buttons */}
-            <div className="app-surface p-4 sm:p-5 rounded-[var(--radius-card)] space-y-4 shadow-sm border border-[var(--border-primary)]">
+            <div className={`app-surface ${isModalMode ? 'p-3 sm:p-4 space-y-3 shrink-0' : 'p-4 sm:p-5 space-y-4'} rounded-[var(--radius-card)] shadow-sm border border-[var(--border-primary)]`}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1">
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--bg-tertiary)] border border-[var(--border-primary)] text-[11px] font-bold text-[var(--text-accent)]">
@@ -1178,7 +1281,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
             {/* TAB 1: LIST / BROWSE QUESTIONS */}
             {activeTab === 'list' && (
-                <div className="space-y-4">
+                <div className={isModalMode ? 'flex-1 min-h-0 overflow-y-auto pr-1 custom-scrollbar space-y-4' : 'space-y-4'}>
                     {/* Search & Filter Toolbar */}
                     <div className="app-surface p-3.5 sm:p-4 rounded-[var(--radius-card)] space-y-3 border border-[var(--border-primary)]">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -1468,6 +1571,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
             {/* TAB 2: CREATE / EDIT QUESTION FORM WITH FULL TEXT TOOLS & ALL QUESTION TYPES */}
             {activeTab === 'create' && (
+                <div className={isModalMode ? 'flex-1 min-h-0 overflow-y-auto pr-1 custom-scrollbar' : ''}>
                 <form onSubmit={handleSaveForm} className="app-surface p-4 sm:p-6 md:p-7 rounded-[var(--radius-card)] space-y-6 border border-[var(--border-primary)]">
                     <div className="border-s-4 border-[var(--bg-accent)] ps-3.5 py-0.5">
                         <h3 className="font-extrabold text-[var(--text-primary)] text-base sm:text-lg">
@@ -1477,6 +1581,75 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                             Susun teks soal dengan text tools lengkap (LaTeX KaTeX, Gambar AI, format teks) dan kunci penskoran.
                         </p>
                     </div>
+
+                    {/* Quick AI & Smart Import Action Card for Faster Creation */}
+                    {!editingBankQuestion && (
+                        <div className="p-4 sm:p-5 rounded-[var(--radius-card)] bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-amber-500/10 border border-purple-200 dark:border-purple-800/60 space-y-3.5 shadow-xs">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="space-y-0.5">
+                                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--text-primary)]">
+                                        <SparklesIcon className="text-purple-600 dark:text-purple-400" />
+                                        <span>Pembuatan Cepat Bank Soal (AI & Smart Import)</span>
+                                    </div>
+                                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                        Percepat pengisian koleksi bank soal dengan generator AI multi-provider atau salin-tempel langsung naskah soal dari dokumen Word / PDF.
+                                    </p>
+                                </div>
+                                <div className="text-[11px] px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] border border-[var(--border-primary)] text-[var(--text-secondary)] self-start sm:self-auto font-medium shrink-0">
+                                    Target: <strong className="text-[var(--text-primary)]">{formSubject || 'Umum'}</strong> • <strong className="text-[var(--text-primary)]">{formClass || 'Semua Kelas'}</strong>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                {/* AI Generator Card Button */}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAiTargetMode('batch-save');
+                                        setIsAiModalOpen(true);
+                                    }}
+                                    className="flex items-center justify-between p-3.5 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] border border-purple-300 dark:border-purple-800 text-left transition-all shadow-xs group"
+                                >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-9 h-9 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                            <StarsIcon className="text-lg" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <span className="block text-xs font-bold text-[var(--text-primary)] group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
+                                                AI Generator Soal
+                                            </span>
+                                            <span className="block text-[11px] text-[var(--text-secondary)] truncate">
+                                                Buat otomatis 1–10 butir soal langsung ke Bank
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <span className="text-sm text-purple-600 dark:text-purple-400 font-bold shrink-0 ml-2">➔</span>
+                                </button>
+
+                                {/* Smart Import Card Button */}
+                                <button
+                                    type="button"
+                                    onClick={() => setIsSmartImportOpen(true)}
+                                    className="flex items-center justify-between p-3.5 rounded-[var(--radius-control)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] border border-amber-300 dark:border-amber-800 text-left transition-all shadow-xs group"
+                                >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                            <LightningIcon className="text-lg" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <span className="block text-xs font-bold text-[var(--text-primary)] group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                                                Smart Import (Word / PDF)
+                                            </span>
+                                            <span className="block text-[11px] text-[var(--text-secondary)] truncate">
+                                                Tempel naskah soal lengkap, otomatis disimpan ke Bank
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <span className="text-sm text-amber-600 dark:text-amber-400 font-bold shrink-0 ml-2">➔</span>
+                                </button>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Metadata Grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1560,9 +1733,25 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                             <label className="block text-xs font-bold text-[var(--text-primary)]">
                                 Teks Pertanyaan / Stimulus Soal <span className="text-rose-500">*</span>
                             </label>
-                            <span className="text-[11px] text-[var(--text-muted)] font-medium">
-                                Dilengkapi Text Tools: Bold, Italic, LaTeX Rumus, Gambar AI & Format.
-                            </span>
+                            <div className="flex items-center gap-2">
+                                {!editingBankQuestion && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setAiTargetMode('fill-form');
+                                            setIsAiModalOpen(true);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-[var(--radius-control)] border border-purple-300 dark:border-purple-800 bg-purple-50/80 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60 transition-colors shadow-xs"
+                                        title="Gunakan AI untuk membuat draf dan mengisi teks, opsi, & kunci ke formulir ini"
+                                    >
+                                        <StarsIcon className="text-xs text-purple-600 dark:text-purple-400" />
+                                        <span>Isi Draf via AI</span>
+                                    </button>
+                                )}
+                                <span className="text-[11px] text-[var(--text-muted)] font-medium hidden sm:inline">
+                                    Dilengkapi LaTeX KaTeX, Gambar AI & Format.
+                                </span>
+                            </div>
                         </div>
                         <BankRichTextEditor 
                             value={formText} 
@@ -1885,11 +2074,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                         </button>
                     </div>
                 </form>
+                </div>
             )}
 
             {/* Modal Mode Action Footer */}
             {isModalMode && activeTab === 'list' && (
-                <div className="pt-3 border-t border-[var(--border-primary)] flex justify-between items-center gap-3">
+                <div className="pt-3 border-t border-[var(--border-primary)] flex justify-between items-center gap-3 shrink-0 flex-wrap">
                     <div className="flex items-center gap-2">
                         <span className="text-xs text-[var(--text-secondary)] font-semibold">
                             {selectedQuestionIds.size} butir soal dipilih
@@ -1942,6 +2132,20 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     onConfirmBulkEdit={handleConfirmBulkEdit}
                 />
             )}
+
+            {/* AI Generator Soal Modal (Pollinations, OpenRouter, Gemini) */}
+            <AiGeneratorModal
+                isOpen={isAiModalOpen}
+                onClose={() => setIsAiModalOpen(false)}
+                onQuestionsGenerated={handleAiQuestionsGenerated}
+            />
+
+            {/* Smart Import Soal Modal (Word / PDF / Raw Text) */}
+            <SmartImportModal
+                isOpen={isSmartImportOpen}
+                onClose={() => setIsSmartImportOpen(false)}
+                onImport={handleSmartImportQuestions}
+            />
         </div>
     );
 };

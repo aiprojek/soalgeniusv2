@@ -144,7 +144,7 @@ export const BulkEditBankModal: React.FC<BulkEditBankModalProps> = ({
                 aria-labelledby="bulk-edit-title"
             >
                 {/* Header */}
-                <div className="px-5 py-4 border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3">
+                <div className="px-5 py-4 border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3 shrink-0">
                     <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-lg bg-[var(--bg-accent)] text-[var(--text-on-accent)] flex items-center justify-center shadow-xs">
                             <EditIcon className="text-sm" />
@@ -169,8 +169,8 @@ export const BulkEditBankModal: React.FC<BulkEditBankModalProps> = ({
                 </div>
 
                 {/* Form Body */}
-                <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-                    <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 scrollbar-thin">
+                <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                    <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 min-h-0 custom-scrollbar">
                         <div className="p-3 rounded-lg bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
                             💡 Centang hanya atribut yang ingin diubah. Atribut yang tidak dicentang tidak akan diubah dan tetap mempertahankan nilai aslinya.
                         </div>
@@ -337,7 +337,7 @@ export const BulkEditBankModal: React.FC<BulkEditBankModalProps> = ({
                     </div>
 
                     {/* Footer */}
-                    <div className="px-5 py-3.5 border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3">
+                    <div className="px-5 py-3.5 border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] flex items-center justify-between gap-3 shrink-0">
                         <span className="text-xs text-[var(--text-secondary)]">
                             {anySelected ? 'Siap diperbarui' : 'Pilih minimal satu atribut di atas'}
                         </span>

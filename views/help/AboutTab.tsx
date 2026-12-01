@@ -31,6 +31,16 @@ const AboutTab: React.FC<AboutTabProps> = ({ onNavigate, onSwitchTab }) => {
             a: 'Seluruh naskah ujian, butir soal, kunci jawaban, dan konfigurasi disimpan secara lokal di dalam browser Anda menggunakan database IndexedDB (Dexie.js). Data tidak dikirimkan ke server pengembang mana pun sehingga privasi naskah ujian rahasia Anda terjamin 100% aman.'
         },
         {
+            category: 'Kecerdasan Buatan (AI)',
+            q: 'Apakah saya wajib memiliki atau membayar API Key untuk menggunakan AI Generator Soal?',
+            a: 'Tidak wajib sama sekali! SoalGenius menyediakan penyedia Pollinations.ai yang 100% gratis dan bisa langsung digunakan tanpa registrasi akun ataupun kunci API. Namun jika Anda menginginkan fleksibilitas model mutakhir seperti Meta Llama 3.3, DeepSeek R1/V3, atau Google Gemini 2.5 Flash, Anda dapat memasukkan API Key OpenRouter atau Google AI Studio pribadi Anda melalui menu Pengaturan > Tab AI.'
+        },
+        {
+            category: 'Kecerdasan Buatan (AI)',
+            q: 'Bagaimana cara menentukan penyedia AI default agar otomatis aktif di editor?',
+            a: 'Buka menu Pengaturan lalu klik tab AI. Pada kartu "Penyedia AI Default (Otomatis Aktif)", klik salah satu penyedia yang Anda kehendaki (Pollinations.ai, OpenRouter, atau Google Gemini). Pilihan ini langsung tersimpan secara permanen dan otomatis aktif setiap kali Anda membuka modal AI Generator di Editor.'
+        },
+        {
             category: 'Bank Soal & Manajemen Butir',
             q: 'Bagaimana cara mengubah mata pelajaran, kelas, atau label tag pada puluhan butir bank soal sekaligus?',
             a: 'Buka menu Bank Soal, centang butir-butir soal yang ingin diperbarui (atau klik "Pilih Semua"), lalu klik tombol "Edit Massal". Pada dialog modal, centang atribut yang ingin diubah (Mata Pelajaran, Jenjang/Kelas, atau Tag materi seperti #HOTS, #Sumatif, #Bab 1) tanpa mengubah atribut butir soal lainnya.'
@@ -47,8 +57,8 @@ const AboutTab: React.FC<AboutTabProps> = ({ onNavigate, onSwitchTab }) => {
         },
         {
             category: 'Penyimpanan & Keamanan',
-            q: 'Bagaimana cara mencegah data hilang jika ganti laptop atau browser dibersihkan?',
-            a: 'Anda dapat memanfaatkan fitur Sinkronisasi Dropbox di menu Pengaturan untuk pencadangan otomatis ke cloud pribadi Anda. Selain itu, Anda juga dapat mengekspor berkas Backup Arsip (.json) atau mengekspor paket bank soal (.sgpkg) secara berkala untuk disimpan di flashdisk atau Google Drive.'
+            q: 'Bagaimana cara mencegah data hilang atau menyinkronkan antar-perangkat secara realtime?',
+            a: 'Di menu Pengaturan > Sinkronisasi Cloud, tersedia 3 pilihan sinkronisasi: (1) Cloudflare R2 + D1 untuk sinkronisasi realtime antar laptop/HP menggunakan Worker gratis Anda sendiri, (2) WebDAV untuk server Nextcloud, OwnCloud, Koofr, atau NAS sekolah, dan (3) Dropbox dengan QR Pairing. Anda juga tetap bisa mengekspor Backup JSON atau paket .sgpkg kapan saja.'
         },
         {
             category: 'Kolaborasi & MGMP',
@@ -56,14 +66,19 @@ const AboutTab: React.FC<AboutTabProps> = ({ onNavigate, onSwitchTab }) => {
             a: 'Gunakan fitur Pusat Berbagi MGMP. Pilih butir soal yang ingin dibagikan, lengkapi metadata mata pelajaran & penyusun, lalu unduh berkas .sgpkg. Berkas ini berukuran sangat ringan dan dapat dibagikan langsung melalui WhatsApp, Telegram, email, atau flashdisk.'
         },
         {
+            category: 'Gaya & Tipografi',
+            q: 'Bisakah font Kop Surat, naskah soal, dan teks Arab diatur berbeda atau memakai padanan Times New Roman / Calibri?',
+            a: 'Ya! Buka menu Pengaturan > Kertas & Tipografi. Anda dapat memilih font berbeda untuk Kop Surat (misal Montserrat, Plus Jakarta Sans, Cinzel, atau Noto Kufi Arabic), Naskah Soal dengan Google Fonts padanan Microsoft Office seperti Tinos (Times New Roman), Arimo (Arial), Carlito (Calibri), Caladea (Cambria), Gelasio (Georgia), serta 12 pilihan font Arab (Amiri, Amiri Quran, Scheherazade New, Noto Naskh/Kufi Arabic, Cairo, Tajawal, Reem Kufi, Lateef, Harmattan, Readex Pro, dan Aref Ruqaa). Saat diekspor ke Word (.docx), font otomatis dipetakan ke padanan MS Office.'
+        },
+        {
             category: 'Gaya & Efisiensi',
             q: 'Bagaimana cara membuat naskah ujian dengan teks Basmalah dan opsi huruf Arab?',
-            a: 'Buka menu Pengaturan → Preset Gaya, lalu pilih preset "Madrasah / Kemenag". Sistem akan otomatis menyematkan teks Basmalah & Hamdalah di naskah, mengubah opsi menjadi abjad Arab (أ, ب, ج, د), serta menerapkan font formal Amiri yang rapi.'
+            a: 'Buka menu Pengaturan → Preset Gaya, lalu pilih preset "Madrasah / Kemenag". Sistem akan otomatis menyematkan teks Basmalah & Hamdalah di naskah, mengubah opsi menjadi abjad Arab (أ, ب, ج, د), serta menerapkan font Arab pilihan Anda (bisa disesuaikan di Kertas & Tipografi).'
         },
         {
             category: 'Akses & Instalasi',
-            q: 'Apakah aplikasi ini dapat diakses secara offline tanpa internet?',
-            a: 'Ya. SoalGenius mendukung teknologi Progressive Web App (PWA) dan arsitektur Offline-First. Setelah dibuka pertama kali, seluruh aset aplikasi tersimpan di cache perangkat. Anda dapat menginstalnya sebagai aplikasi mandiri dan menggunakannya kapan saja tanpa sambungan internet.'
+            q: 'Apakah aplikasi ini bisa offline dan otomatis mendapatkan pembaruan jika sudah terinstal sebagai PWA?',
+            a: 'Ya. SoalGenius mendukung mode offline penuh (PWA) sekaligus pembaruan otomatis (Auto-Update). Setiap kali ada rilis baru dan perangkat tersambung ke internet, aplikasi otomatis mengunduh Service Worker versi terbaru tanpa cache lama serta membersihkan cache usang—atau Anda dapat mengeklik "Periksa Pembaruan" di menu Pengaturan > Umum.'
         },
         {
             category: 'Lisensi & Hak Cipta',
@@ -98,18 +113,6 @@ const AboutTab: React.FC<AboutTabProps> = ({ onNavigate, onSwitchTab }) => {
                         <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
                             Aplikasi pembuat soal yang dibuat agar guru dapat fokus pada penyusunan butir soal berkualitas, tanpa terganggu oleh masalah format, tata letak halaman, atau penomoran yang rumit.
                         </p>
-
-                        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1 text-xs text-[var(--text-muted)]">
-                            <span className="inline-flex items-center gap-1">
-                                <i className="bi bi-shield-lock-fill text-[var(--text-accent)]"></i> Privasi Lokal
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                                <i className="bi bi-cpu-fill text-[var(--text-accent)]"></i> Render KaTeX
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                                <i className="bi bi-file-earmark-zip-fill text-[var(--text-accent)]"></i> Portabel .sgpkg
-                            </span>
-                        </div>
                     </div>
                 </div>
 

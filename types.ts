@@ -99,7 +99,9 @@ export interface Settings {
   paperSize: 'A4' | 'F4' | 'Legal' | 'Letter';
   margins: { top: number; right: number; bottom: number; left: number }; // in mm
   lineSpacing: number;
-  fontFamily: 'Liberation Serif' | 'Liberation Sans' | 'Amiri' | 'Areef Ruqaa';
+  fontFamily: string;
+  headerFontFamily?: string;
+  arabicFontFamily?: string;
   fontSize: number;
   // Visual Template Preset Fields
   templatePreset?: 'standard' | 'madrasah' | 'kemendikbud' | 'cambridge' | 'minimal';

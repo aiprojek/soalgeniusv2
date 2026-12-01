@@ -1,6 +1,31 @@
 <!DOCTYPE html>
 <html lang="id">
   <head>
+    <!-- Early cache purge & SW unregister for preview / dev environments -->
+    <script>
+      (function() {
+        try {
+          if ('serviceWorker' in navigator) {
+            var host = window.location.hostname;
+            if (host.includes('ais-dev') || host === 'localhost' || host === '127.0.0.1') {
+              navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                for (var i = 0; i < registrations.length; i++) {
+                  registrations[i].unregister().catch(function() {});
+                }
+              }).catch(function() {});
+              if ('caches' in window) {
+                caches.keys().then(function(keys) {
+                  for (var i = 0; i < keys.length; i++) {
+                    caches.delete(keys[i]).catch(function() {});
+                  }
+                }).catch(function() {});
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- Basic Meta Tags -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

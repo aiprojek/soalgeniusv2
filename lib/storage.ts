@@ -1,5 +1,5 @@
 import { db } from './db';
-import type { Exam, Settings, BankQuestion, Question, Folder } from '../types';
+import type { Exam, Settings, BankQuestion, Question, Folder, Section } from '../types';
 import { QuestionType } from '../types';
 import type { LjkScanResult } from './ljkGenerator';
 
@@ -15,8 +15,12 @@ const SETTINGS_DB_KEY = 'app_settings';
 export const LOCAL_CHANGE_TIMESTAMP_KEY = 'soalgenius_last_local_change';
 
 // Helper to update local change timestamp
-export const touchLocalChange = () => {
-    localStorage.setItem(LOCAL_CHANGE_TIMESTAMP_KEY, new Date().toISOString());
+export const touchLocalChange = (emitEvent: boolean = true) => {
+    const now = new Date().toISOString();
+    localStorage.setItem(LOCAL_CHANGE_TIMESTAMP_KEY, now);
+    if (emitEvent && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('soalgenius:local-change', { detail: { timestamp: now } }));
+    }
 };
 
 // Data awal ini sekarang diekspor untuk digunakan oleh skrip migrasi
@@ -81,7 +85,17 @@ export const defaultSettings: Settings = {
     margins: { top: 20, right: 20, bottom: 20, left: 20 },
     lineSpacing: 1.1,
     fontFamily: 'Liberation Serif',
+    headerFontFamily: 'inherit',
+    arabicFontFamily: 'Amiri',
     fontSize: 12,
+    templatePreset: 'standard',
+    headerStyle: 'standard',
+    showBasmalah: false,
+    showHamdalah: false,
+    arabicOptionStyle: 'latin',
+    showPointsBadge: false,
+    stimulusStyle: 'bordered',
+    dividerStyle: 'double',
 };
 
 function shuffleArray<T>(array: T[]): T[] {
@@ -91,6 +105,104 @@ function shuffleArray<T>(array: T[]): T[] {
         [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
     }
     return newArray;
+}
+
+/**
+ * Mengacak urutan soal dalam satu seksi dengan menjaga keterkaitan stimulus.
+ * Jika terdapat soal bertipe STIMULUS, soal-soal berikutnya yang merujuk pada wacana tersebut
+ * akan tetap terikat dalam satu blok bersama stimulusnya.
+ * Blok-blok soal kemudian diacak urutannya, dan opsi jawaban diacak dengan pemetaan kunci yang aman.
+ */
+function shuffleQuestionsWithStimulusLock(questions: Question[], shuffleChoices = false): Question[] {
+    if (!questions || questions.length <= 1) return questions;
+
+    interface QuestionBlock {
+        stimulus?: Question;
+        childQuestions: Question[];
+    }
+
+    const blocks: QuestionBlock[] = [];
+    let currentBlock: QuestionBlock | null = null;
+
+    for (const q of questions) {
+        if (q.type === QuestionType.STIMULUS) {
+            if (currentBlock) {
+                blocks.push(currentBlock);
+            }
+            currentBlock = {
+                stimulus: q,
+                childQuestions: []
+            };
+        } else {
+            if (currentBlock) {
+                currentBlock.childQuestions.push(q);
+            } else {
+                blocks.push({
+                    childQuestions: [q]
+                });
+            }
+        }
+    }
+    if (currentBlock) {
+        blocks.push(currentBlock);
+    }
+
+    // Acak urutan antar blok
+    const shuffledBlocks = shuffleArray(blocks);
+
+    // Rekonstruksi array soal
+    const result: Question[] = [];
+    for (const block of shuffledBlocks) {
+        if (block.stimulus) {
+            // Stimulus selalu berada di posisi paling atas bloknya
+            result.push(block.stimulus);
+            // Soal-soal anak di bawah stimulus dapat diacak urutannya di dalam blok
+            const shuffledChildren = block.childQuestions.length > 1 ? shuffleArray(block.childQuestions) : block.childQuestions;
+            result.push(...shuffledChildren);
+        } else {
+            result.push(...block.childQuestions);
+        }
+    }
+
+    if (!shuffleChoices) {
+        return result;
+    }
+
+    // Acak opsi jawaban di dalam masing-masing soal sambil menjaga integritas kunci jawaban
+    return result.map(q => {
+        if (
+            (q.type === QuestionType.MULTIPLE_CHOICE || q.type === QuestionType.COMPLEX_MULTIPLE_CHOICE) && 
+            q.choices && q.choices.length > 0
+        ) {
+            // Normalisasi kunci jawaban jika tersimpan sebagai huruf ('A', 'B', 'C'...)
+            let normalizedAnswerKey = q.answerKey;
+            if (q.type === QuestionType.MULTIPLE_CHOICE) {
+                if (typeof q.answerKey === 'string' && /^[A-E]$/i.test(q.answerKey.trim())) {
+                    const letterIdx = q.answerKey.trim().toUpperCase().charCodeAt(0) - 65;
+                    if (q.choices[letterIdx]) {
+                        normalizedAnswerKey = q.choices[letterIdx].id;
+                    }
+                }
+            } else if (q.type === QuestionType.COMPLEX_MULTIPLE_CHOICE) {
+                if (Array.isArray(q.answerKey)) {
+                    normalizedAnswerKey = q.answerKey.map(k => {
+                        if (typeof k === 'string' && /^[A-E]$/i.test(k.trim())) {
+                            const idx = k.trim().toUpperCase().charCodeAt(0) - 65;
+                            return q.choices?.[idx]?.id || k;
+                        }
+                        return k;
+                    });
+                }
+            }
+
+            return {
+                ...q,
+                choices: shuffleArray(q.choices),
+                answerKey: normalizedAnswerKey
+            };
+        }
+        return q;
+    });
 }
 
 // --- FUNGSI UJIAN (EXAM) ---
@@ -191,7 +303,7 @@ export const shuffleExam = async (id: string): Promise<Exam> => {
 
     const shuffledSections = examToShuffle.sections.map(section => ({
         ...section,
-        questions: shuffleArray(section.questions),
+        questions: shuffleQuestionsWithStimulusLock(section.questions, false),
     }));
 
     const newExam: Exam = {
@@ -207,7 +319,7 @@ export const shuffleExam = async (id: string): Promise<Exam> => {
 
 /**
  * Membuat paket soal berbeda (Paket A, Paket B, dst) dari satu master.
- * Mengacak urutan soal DAN urutan opsi jawaban, serta me-reset urutan nomor soal agar tetap 1, 2, 3...
+ * Mengacak urutan soal (dengan penguncian stimulus) DAN urutan opsi jawaban, serta me-reset urutan nomor soal agar tetap 1, 2, 3...
  */
 export const createExamPackets = async (masterId: string, count: number): Promise<void> => {
     const masterExam = await getExam(masterId);
@@ -222,32 +334,13 @@ export const createExamPackets = async (masterId: string, count: number): Promis
         newExam.title = `${masterExam.title} [Paket ${packetLetter}]`;
         newExam.status = 'draft';
 
-        // Process sections
-        const shuffledSections = newExam.sections.map(section => {
-            // 1. Shuffle Questions order within section
-            const shuffledQuestions = shuffleArray(section.questions);
+        // Process sections using stimulus lock and choice shuffling
+        const shuffledSections = newExam.sections.map(section => ({
+            ...section,
+            questions: shuffleQuestionsWithStimulusLock(section.questions, true)
+        }));
 
-            // 2. Shuffle Choices within questions (if applicable)
-            const fullyShuffledQuestions = shuffledQuestions.map(q => {
-                if (
-                    (q.type === QuestionType.MULTIPLE_CHOICE || q.type === QuestionType.COMPLEX_MULTIPLE_CHOICE) && 
-                    q.choices && q.choices.length > 0
-                ) {
-                    return {
-                        ...q,
-                        choices: shuffleArray(q.choices)
-                    };
-                }
-                return q;
-            });
-
-            return {
-                ...section,
-                questions: fullyShuffledQuestions
-            };
-        });
-
-        // 3. Reset and sequentially renumber all questions (1, 2, 3...)
+        // Reset and sequentially renumber all questions (1, 2, 3...)
         newExam.sections = renumberSectionsQuestions(shuffledSections);
 
         await saveExam(newExam);
@@ -347,7 +440,11 @@ export const getSettings = async (): Promise<Settings> => {
         // Hapus properti 'key' sebelum mengembalikan
         if (settings) {
             const { key, ...rest } = settings;
-            return { ...defaultSettings, ...rest };
+            const merged = { ...defaultSettings, ...rest };
+            if (merged.fontFamily === 'Areef Ruqaa') merged.fontFamily = 'Aref Ruqaa';
+            if (merged.headerFontFamily === 'Areef Ruqaa') merged.headerFontFamily = 'Aref Ruqaa';
+            if (merged.arabicFontFamily === 'Areef Ruqaa') merged.arabicFontFamily = 'Aref Ruqaa';
+            return merged;
         }
         return defaultSettings;
     } catch (e) {
@@ -626,7 +723,10 @@ export const createBackupData = async (): Promise<string> => {
     const settings = await getSettings();
     const bankQuestions = await db.bankQuestions.toArray();
     const folders = await getFolders();
-    const geminiApiKey = localStorage.getItem('soalgenius_gemini_api_key') || '';
+    const geminiApiKey = localStorage.getItem('soalgenius_gemini_key') || localStorage.getItem('soalgenius_gemini_api_key') || '';
+    const openRouterApiKey = localStorage.getItem('soalgenius_openrouter_key') || '';
+    const openRouterModel = localStorage.getItem('soalgenius_openrouter_model') || '';
+    const defaultAiProvider = localStorage.getItem('soalgenius_default_ai_provider') || '';
     const theme = localStorage.getItem('soalgenius_theme') || '';
     const ljkResults = await getAllLjkResults();
 
@@ -643,15 +743,21 @@ export const createBackupData = async (): Promise<string> => {
             ljkResults,
             preferences: {
                 geminiApiKey,
+                openRouterApiKey,
+                openRouterModel,
+                defaultAiProvider,
                 theme
             }
         }
     };
 
-    return JSON.stringify(backupData, null, 2);
+    return JSON.stringify(backupData);
 };
 
-export const restoreBackupData = async (jsonString: string): Promise<boolean> => {
+export const restoreBackupData = async (
+    jsonString: string,
+    options?: { fromCloudSync?: boolean }
+): Promise<boolean> => {
     try {
         let backupData: any;
         try {
@@ -743,6 +849,9 @@ export const restoreBackupData = async (jsonString: string): Promise<boolean> =>
                 ...rawSettings,
                 logos: [logos[0] || null, logos[1] || null]
             };
+            if (settingsToSave.fontFamily === 'Areef Ruqaa') settingsToSave.fontFamily = 'Aref Ruqaa';
+            if (settingsToSave.headerFontFamily === 'Areef Ruqaa') settingsToSave.headerFontFamily = 'Aref Ruqaa';
+            if (settingsToSave.arabicFontFamily === 'Areef Ruqaa') settingsToSave.arabicFontFamily = 'Aref Ruqaa';
         }
 
         // 3. Normalize Folders
@@ -808,13 +917,26 @@ export const restoreBackupData = async (jsonString: string): Promise<boolean> =>
         if (prefs && typeof prefs === 'object') {
             if (prefs.geminiApiKey && typeof prefs.geminiApiKey === 'string') {
                 localStorage.setItem('soalgenius_gemini_api_key', prefs.geminiApiKey);
+                localStorage.setItem('soalgenius_gemini_key', prefs.geminiApiKey);
+            }
+            if (prefs.openRouterApiKey && typeof prefs.openRouterApiKey === 'string') {
+                localStorage.setItem('soalgenius_openrouter_key', prefs.openRouterApiKey);
+            }
+            if (prefs.openRouterModel && typeof prefs.openRouterModel === 'string') {
+                localStorage.setItem('soalgenius_openrouter_model', prefs.openRouterModel);
+            }
+            if (prefs.defaultAiProvider && typeof prefs.defaultAiProvider === 'string') {
+                localStorage.setItem('soalgenius_default_ai_provider', prefs.defaultAiProvider);
             }
             if (prefs.theme && typeof prefs.theme === 'string') {
                 localStorage.setItem('soalgenius_theme', prefs.theme);
             }
         }
         
-        touchLocalChange(); // Update change tracking for cloud sync
+        touchLocalChange(!options?.fromCloudSync); // Avoid echo auto-push when pulling from cloud
+        if (options?.fromCloudSync && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('soalgenius:cloud-pulled'));
+        }
         return true;
     } catch (error) {
         console.error("Gagal restore:", error);

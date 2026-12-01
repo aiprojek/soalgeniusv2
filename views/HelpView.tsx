@@ -51,7 +51,7 @@ const HelpView: React.FC<HelpViewProps> = ({ onNavigate }) => {
                         <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] text-sm" />
                         <input
                             type="text"
-                            placeholder="Cari panduan, rumus KaTeX, .sgpkg..."
+                            placeholder="Cari panduan, AI generator, rumus KaTeX, .sgpkg..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             className="w-full pl-9 pr-8 py-2 text-xs rounded-[var(--radius-control)] border border-[var(--border-primary)] bg-[var(--bg-primary)] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--bg-accent)] transition-all shadow-xs"

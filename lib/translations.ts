@@ -1,6 +1,7 @@
 import { QuestionType } from '../types';
 
 export const ltrTranslations = {
+  back: 'Kembali',
   save: 'Simpan',
   saving: 'Menyimpan...',
   savedAt: 'Tersimpan',
@@ -119,6 +120,7 @@ export const ltrTranslations = {
 
 export const rtlTranslations: typeof ltrTranslations = {
   ...ltrTranslations,
+  back: 'عودة',
   save: 'حفظ',
   saving: 'جار الحفظ...',
   savedAt: 'تم الحفظ',

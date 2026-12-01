@@ -16,8 +16,9 @@ import {
     Footer,
     SectionType
 } from "docx";
-import { Exam, Settings, QuestionType, Choice, MatchingPair, TableData } from "../types";
+import { Exam, Settings, QuestionType, MultipleChoiceOption as Choice, MatchingItem as MatchingPair, TableData } from "../types";
 import { sanitizeRichHtml } from "./utils";
+import { getDocxFontName, getEffectiveHeaderFontId, getEffectiveArabicFontId, getFontOption } from "./fonts";
 
 // --- RTL & Arabic Numerals / Letters Helpers ---
 const toArabicNumeral = (n: string | number): string => {
@@ -110,6 +111,82 @@ const getImageType = (base64: string): "png" | "jpg" | "gif" | "bmp" => {
     if (lower.includes('image/gif')) return "gif";
     if (lower.includes('image/bmp')) return "bmp";
     return "png";
+};
+
+/**
+ * Mengonversi SVG data URL menjadi PNG base64 menggunakan Canvas HTML5.
+ * Microsoft Word tidak mendukung embed SVG mentah di file .docx dengan ImageRun standar
+ * dan akan menyebabkan peringatan error "Word found unreadable content".
+ */
+export const svgDataUrlToPngBase64 = (svgDataUrl: string): Promise<string> => {
+    return new Promise((resolve) => {
+        try {
+            if (typeof window === 'undefined' || !svgDataUrl || !svgDataUrl.startsWith('data:image/svg+xml')) {
+                resolve(svgDataUrl);
+                return;
+            }
+
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+
+            const timer = setTimeout(() => {
+                resolve(svgDataUrl);
+            }, 2500);
+
+            img.onload = () => {
+                clearTimeout(timer);
+                try {
+                    const canvas = document.createElement('canvas');
+                    const width = Math.max(img.naturalWidth || img.width || 300, 50);
+                    const height = Math.max(img.naturalHeight || img.height || 150, 30);
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const ctx = canvas.getContext('2d');
+                    if (ctx) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, width, height);
+                        ctx.drawImage(img, 0, 0, width, height);
+                        const pngData = canvas.toDataURL('image/png');
+                        resolve(pngData);
+                        return;
+                    }
+                } catch (err) {
+                    console.warn("Gagal render SVG ke canvas:", err);
+                }
+                resolve(svgDataUrl);
+            };
+
+            img.onerror = () => {
+                clearTimeout(timer);
+                resolve(svgDataUrl);
+            };
+
+            img.src = svgDataUrl;
+        } catch (e) {
+            resolve(svgDataUrl);
+        }
+    });
+};
+
+const rasterizeAllSvgsInHtml = async (html: string): Promise<string> => {
+    if (!html || !html.includes('data:image/svg+xml')) return html;
+
+    try {
+        const div = document.createElement('div');
+        div.innerHTML = html;
+        const imgs = Array.from(div.querySelectorAll('img'));
+        for (const img of imgs) {
+            const src = img.getAttribute('src');
+            if (src && src.startsWith('data:image/svg+xml')) {
+                const pngSrc = await svgDataUrlToPngBase64(src);
+                img.setAttribute('src', pngSrc);
+            }
+        }
+        return div.innerHTML;
+    } catch (e) {
+        return html;
+    }
 };
 
 // Border Styles
@@ -220,7 +297,8 @@ export const parseHtmlToRuns = (
     fontSizeHalfPts = 24,
     isRTL = false,
     maxImageWidth = 320,
-    maxImageHeight = 240
+    maxImageHeight = 240,
+    arabicFont?: string
 ): (TextRun | ImageRun)[] => {
     const runs: (TextRun | ImageRun)[] = [];
     if (!html) return runs;
@@ -228,7 +306,8 @@ export const parseHtmlToRuns = (
     const div = document.createElement('div');
     div.innerHTML = sanitizeRichHtml(html);
 
-    const fontProp = isRTL ? { name: mainFont, cs: mainFont, ascii: mainFont, hAnsi: mainFont } : mainFont;
+    const csFont = arabicFont || mainFont;
+    const fontProp = { name: mainFont, cs: csFont, ascii: mainFont, hAnsi: mainFont };
 
     const processTextWithFormulas = (text: string, style: RunStyle) => {
         if (!text) return;
@@ -373,15 +452,89 @@ export const parseHtmlToRuns = (
     return runs;
 };
 
-export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' | 'answer_key' = 'exam'): Promise<Blob> => {
+export const generateDocx = async (rawExam: Exam, rawSettings: Settings, mode: 'exam' | 'answer_key' = 'exam'): Promise<Blob> => {
+    // 1. Sanitize settings logos (convert SVG to PNG for Word compatibility)
+    let leftLogo: string | null = rawSettings.logos?.[0] || null;
+    let rightLogo: string | null = rawSettings.logos?.[1] || null;
+    if (leftLogo && leftLogo.startsWith('data:image/svg+xml')) {
+        leftLogo = await svgDataUrlToPngBase64(leftLogo);
+    }
+    if (rightLogo && rightLogo.startsWith('data:image/svg+xml')) {
+        rightLogo = await svgDataUrlToPngBase64(rightLogo);
+    }
+    const settings: Settings = { ...rawSettings, logos: [leftLogo, rightLogo] };
+
+    // 2. Sanitize exam HTML content (convert any SVG in question text, stimulus, choices to PNG)
+    const exam: Exam = JSON.parse(JSON.stringify(rawExam));
+    for (const section of exam.sections) {
+        if (section.stimulus) {
+            section.stimulus = await rasterizeAllSvgsInHtml(section.stimulus);
+        }
+        for (const q of section.questions) {
+            if (q.text) {
+                q.text = await rasterizeAllSvgsInHtml(q.text);
+            }
+            if (q.answerKey && typeof q.answerKey === 'string') {
+                q.answerKey = await rasterizeAllSvgsInHtml(q.answerKey);
+            }
+            if (q.choices) {
+                for (const c of q.choices) {
+                    if (c.text) c.text = await rasterizeAllSvgsInHtml(c.text);
+                }
+            }
+            if (q.matchingPrompts) {
+                for (const item of q.matchingPrompts) {
+                    if (item.text) item.text = await rasterizeAllSvgsInHtml(item.text);
+                }
+            }
+            if (q.matchingAnswers) {
+                for (const item of q.matchingAnswers) {
+                    if (item.text) item.text = await rasterizeAllSvgsInHtml(item.text);
+                }
+            }
+            if (q.tableData) {
+                for (const row of q.tableData.rows) {
+                    for (const cell of row.cells) {
+                        if (cell.content) cell.content = await rasterizeAllSvgsInHtml(cell.content);
+                    }
+                }
+            }
+        }
+    }
+
     const isRTL = exam.direction === 'rtl';
-    const mainFont = settings.fontFamily || (isRTL ? "Amiri" : "Times New Roman");
+    const templatePreset = settings.templatePreset || 'standard';
+    const showBasmalah = settings.showBasmalah ?? (templatePreset === 'madrasah');
+    const showHamdalah = settings.showHamdalah ?? (templatePreset === 'madrasah');
+    const arabicOptionStyle = settings.arabicOptionStyle ?? (templatePreset === 'madrasah' ? 'hijaiyah' : 'latin');
+    const showPointsBadge = settings.showPointsBadge ?? (templatePreset === 'cambridge');
+    const dividerStyle = settings.dividerStyle ?? (
+        templatePreset === 'kemendikbud'
+            ? 'modern'
+            : (templatePreset === 'cambridge' || templatePreset === 'minimal' ? 'solid' : 'double')
+    );
+    const useHijaiyah = isRTL || arabicOptionStyle === 'hijaiyah';
+    const getChoiceLetter = (idx: number, forAnswerKey = false) => {
+        if (useHijaiyah) return toArabicLetter(idx);
+        if (templatePreset === 'cambridge' || forAnswerKey) return String.fromCharCode(65 + idx);
+        return String.fromCharCode(97 + idx);
+    };
+
+    const effectiveHeaderFontId = getEffectiveHeaderFontId(settings);
+    const effectiveArabicFontId = getEffectiveArabicFontId(settings);
+    const mainFont = getDocxFontName(settings.fontFamily || (isRTL ? "Amiri" : "Liberation Serif"));
+    const headerFont = getDocxFontName(effectiveHeaderFontId);
+    const arabicFont = getDocxFontName(effectiveArabicFontId);
+    const bodyCsFont = getFontOption(settings.fontFamily).category === 'arabic' ? mainFont : arabicFont;
+    const headerCsFont = getFontOption(effectiveHeaderFontId).category === 'arabic' ? headerFont : arabicFont;
+
     const fontSizeHalfPts = (settings.fontSize || 12) * 2;
     const lineSpacingTwips = Math.round((settings.lineSpacing || 1.15) * 240);
     const T = translations[isRTL ? 'rtl' : 'ltr'];
     const isTwoColumnExam = (exam.layoutColumns || 1) === 2 && mode === 'exam';
 
-    const fontProp = isRTL ? { name: mainFont, cs: mainFont, ascii: mainFont, hAnsi: mainFont } : mainFont;
+    const fontProp = { name: mainFont, cs: bodyCsFont, ascii: mainFont, hAnsi: mainFont };
+    const headerFontProp = { name: headerFont, cs: headerCsFont, ascii: headerFont, hAnsi: headerFont };
 
     const createRun = (options: {
         text: string;
@@ -554,8 +707,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                         const choice = (q.choices || []).find(c => c.id === q.answerKey);
                         if (choice) {
                             const choiceIndex = (q.choices || []).indexOf(choice);
-                            const choiceLetter = isRTL ? toArabicLetter(choiceIndex) : String.fromCharCode(65 + choiceIndex);
-                            const choiceTextRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL);
+                            const choiceLetter = getChoiceLetter(choiceIndex, true);
+                            const choiceTextRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                             answerRuns = [
                                 createRun({ text: `${choiceLetter}. `, bold: true, size: fontSizeHalfPts, color: "15803D" }),
                                 ...choiceTextRuns
@@ -571,7 +724,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                         if (correctChoices.length > 0) {
                             const letters = correctChoices.map(c => {
                                 const idx = (q.choices || []).indexOf(c);
-                                return isRTL ? toArabicLetter(idx) : String.fromCharCode(65 + idx);
+                                return getChoiceLetter(idx, true);
                             }).join(', ');
                             answerRuns = [createRun({ text: letters, bold: true, size: fontSizeHalfPts, color: "15803D" })];
                         } else {
@@ -593,7 +746,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                                 const answerIndex = (q.matchingAnswers || []).findIndex(a => a.id === pair.answerId);
                                 if (promptIndex > -1 && answerIndex > -1) {
                                     const pNum = isRTL ? toArabicNumeral(promptIndex + 1) : String(promptIndex + 1);
-                                    const aLet = isRTL ? toArabicLetter(answerIndex) : String.fromCharCode(65 + answerIndex);
+                                    const aLet = getChoiceLetter(answerIndex, true);
                                     return isRTL ? `${pNum} ← ${aLet}` : `${pNum} → ${aLet}`;
                                 }
                                 return null;
@@ -607,7 +760,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                     case QuestionType.SHORT_ANSWER:
                     case QuestionType.ESSAY: {
                         if (q.answerKey && typeof q.answerKey === 'string') {
-                            answerRuns = parseHtmlToRuns(q.answerKey, mainFont, fontSizeHalfPts, isRTL);
+                            answerRuns = parseHtmlToRuns(q.answerKey, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                         } else {
                             answerRuns = [createRun({ text: T.noAnswer, italics: true, size: fontSizeHalfPts, color: "94A3B8" })];
                         }
@@ -618,7 +771,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                             const tableRows = q.tableData.rows.map(row => {
                                 const cells = row.cells.filter(cell => !cell.isMerged).map(cell => {
                                     const answer = (q.tableAnswerKey || {})[cell.id];
-                                    const contentRuns = parseHtmlToRuns(cell.content, mainFont, fontSizeHalfPts - 2, isRTL);
+                                    const contentRuns = parseHtmlToRuns(cell.content, mainFont, fontSizeHalfPts - 2, isRTL, 320, 240, bodyCsFont);
                                     const cellChildren = [new Paragraph({ children: contentRuns, alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.LEFT, bidirectional: isRTL })];
                                     if (answer) {
                                         cellChildren.push(new Paragraph({
@@ -670,7 +823,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                                 const c = choices.find(ch => ch.id === cId);
                                 if (!c) return '?';
                                 const cIdx = choices.indexOf(c);
-                                return isRTL ? toArabicLetter(cIdx) : String.fromCharCode(65 + cIdx);
+                                return getChoiceLetter(cIdx, true);
                             };
                             const ansText = Array.isArray(rowAns) ? rowAns.map(getChoiceLabel).join(', ') : getChoiceLabel(rowAns);
                             return `${rLabel}: ${ansText}`;
@@ -708,8 +861,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                             rightToLeft: isRTL,
                         },
                         paragraph: {
-                            lineSpacing: lineSpacingTwips,
-                            bidirectional: isRTL,
+                            spacing: { line: lineSpacingTwips },
                             alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.LEFT,
                         },
                     },
@@ -744,12 +896,30 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
         children: [createRun({
             text: line.text,
             bold: true,
+            font: headerFontProp,
             size: line.sizeMode === 'fixed' ? (line.sizePt ? line.sizePt * 2 : fontSizeHalfPts) : fontSizeHalfPts + 4,
         })],
         alignment: AlignmentType.CENTER,
         bidirectional: isRTL,
         spacing: { after: 40, line: 240 },
     }));
+
+    const headerBottomBorder = dividerStyle === 'none'
+        ? { style: BorderStyle.NONE, size: 0, color: "auto" }
+        : dividerStyle === 'solid'
+        ? { style: BorderStyle.SINGLE, size: 6, color: "000000" }
+        : dividerStyle === 'dashed'
+        ? { style: BorderStyle.DASHED, size: 6, color: "475569" }
+        : dividerStyle === 'modern'
+        ? { style: BorderStyle.SINGLE, size: 12, color: "1E40AF" }
+        : { style: BorderStyle.DOUBLE, size: 12, color: "000000" };
+
+    const headerCellBorder = {
+        top: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        bottom: headerBottomBorder,
+        left: { style: BorderStyle.NONE, size: 0, color: "auto" },
+        right: { style: BorderStyle.NONE, size: 0, color: "auto" },
+    };
 
     const createLogoCell = (base64: string, widthPercent: number) => new TableCell({
         width: { size: widthPercent, type: WidthType.PERCENTAGE },
@@ -762,7 +932,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
             alignment: AlignmentType.CENTER,
             bidirectional: isRTL,
         })],
-        borders: HEADER_CELL_BORDER,
+        borders: headerCellBorder,
         verticalAlign: VerticalAlign.CENTER
     });
 
@@ -771,7 +941,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
         headerCells.push(new TableCell({
             width: { size: 70, type: WidthType.PERCENTAGE },
             children: headerTextParas,
-            borders: HEADER_CELL_BORDER,
+            borders: headerCellBorder,
             verticalAlign: VerticalAlign.CENTER
         }));
         headerCells.push(createLogoCell(isRTL ? leftLogoBase64 : rightLogoBase64, 15));
@@ -780,14 +950,14 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
         headerCells.push(new TableCell({
             width: { size: 85, type: WidthType.PERCENTAGE },
             children: headerTextParas,
-            borders: HEADER_CELL_BORDER,
+            borders: headerCellBorder,
             verticalAlign: VerticalAlign.CENTER
         }));
     } else if (rightLogoBase64) {
         headerCells.push(new TableCell({
             width: { size: 85, type: WidthType.PERCENTAGE },
             children: headerTextParas,
-            borders: HEADER_CELL_BORDER,
+            borders: headerCellBorder,
             verticalAlign: VerticalAlign.CENTER
         }));
         headerCells.push(createLogoCell(rightLogoBase64, 15));
@@ -795,7 +965,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
         headerCells.push(new TableCell({
             width: { size: 100, type: WidthType.PERCENTAGE },
             children: headerTextParas,
-            borders: HEADER_CELL_BORDER,
+            borders: headerCellBorder,
             verticalAlign: VerticalAlign.CENTER
         }));
     }
@@ -909,6 +1079,23 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
         headerChildren.push(new Paragraph({ text: "", spacing: { after: 160 }, bidirectional: isRTL, alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.LEFT }));
     }
 
+    if (showBasmalah) {
+        headerChildren.push(new Paragraph({
+            alignment: AlignmentType.CENTER,
+            bidirectional: true,
+            spacing: { before: 80, after: 180 },
+            children: [new TextRun({
+                text: "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+                bold: true,
+                boldComplexScript: true,
+                font: { name: arabicFont, cs: arabicFont, ascii: mainFont, hAnsi: mainFont },
+                size: fontSizeHalfPts + 4,
+                sizeComplexScript: fontSizeHalfPts + 4,
+                rightToLeft: true,
+            })],
+        }));
+    }
+
     // --- 4. ISI SOAL (SECTIONS & QUESTIONS) ---
     for (const section of exam.sections) {
         // Section Instruction
@@ -932,7 +1119,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
         // Section-level stimulus (wacana)
         if (section.stimulus && section.stimulus.trim()) {
             questionsChildren.push(new Paragraph({
-                children: parseHtmlToRuns(section.stimulus, mainFont, fontSizeHalfPts, isRTL),
+                children: parseHtmlToRuns(section.stimulus, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont),
                 alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.JUSTIFIED,
                 bidirectional: isRTL,
                 spacing: { after: 160 }
@@ -944,7 +1131,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
             // If it is a stimulus type, render distinct block without numbering
             if (question.type === QuestionType.STIMULUS) {
                 questionsChildren.push(new Paragraph({
-                    children: parseHtmlToRuns(question.text, mainFont, fontSizeHalfPts, isRTL),
+                    children: parseHtmlToRuns(question.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont),
                     alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.JUSTIFIED,
                     bidirectional: isRTL,
                     spacing: { before: 100, after: 160 }
@@ -953,13 +1140,22 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
             }
 
             const qNumberDisplay = isRTL ? `${toArabicNumeral(question.number)}.` : `${question.number}.`;
-            const qRuns = parseHtmlToRuns(question.text, mainFont, fontSizeHalfPts, isRTL);
+            const qRuns = parseHtmlToRuns(question.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
+            const pointsBadgeRuns = showPointsBadge
+                ? [createRun({
+                    text: templatePreset === 'cambridge' ? '  [1 mark]' : '  [1 poin]',
+                    bold: true,
+                    size: Math.max(fontSizeHalfPts - 4, 16),
+                    color: "475569",
+                })]
+                : [];
 
             // Question Prompt Line
             questionsChildren.push(new Paragraph({
                 children: [
                     createRun({ text: `${qNumberDisplay} `, bold: true, size: fontSizeHalfPts }),
-                    ...qRuns
+                    ...qRuns,
+                    ...pointsBadgeRuns
                 ],
                 alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.LEFT,
                 bidirectional: isRTL,
@@ -977,8 +1173,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                             const c1 = question.choices[i];
                             const c2 = question.choices[i + 1];
 
-                            const c1Letter = isRTL ? toArabicLetter(i) : String.fromCharCode(65 + i);
-                            const c1Runs = parseHtmlToRuns(c1.text, mainFont, fontSizeHalfPts, isRTL);
+                            const c1Letter = getChoiceLetter(i);
+                            const c1Runs = parseHtmlToRuns(c1.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                             const c1Cell = new TableCell({
                                 width: { size: 50, type: WidthType.PERCENTAGE },
                                 children: [new Paragraph({
@@ -992,8 +1188,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
 
                             let c2Cell: TableCell;
                             if (c2) {
-                                const c2Letter = isRTL ? toArabicLetter(i + 1) : String.fromCharCode(65 + i + 1);
-                                const c2Runs = parseHtmlToRuns(c2.text, mainFont, fontSizeHalfPts, isRTL);
+                                const c2Letter = getChoiceLetter(i + 1);
+                                const c2Runs = parseHtmlToRuns(c2.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                                 c2Cell = new TableCell({
                                     width: { size: 50, type: WidthType.PERCENTAGE },
                                     children: [new Paragraph({
@@ -1026,8 +1222,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                     } else {
                         // Standard 1-column list of choices
                         question.choices.forEach((choice, idx) => {
-                            const letter = isRTL ? toArabicLetter(idx) : String.fromCharCode(65 + idx);
-                            const choiceRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL);
+                            const letter = getChoiceLetter(idx);
+                            const choiceRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                             questionsChildren.push(new Paragraph({
                                 children: [
                                     createRun({ text: `${letter}.  `, bold: true, size: fontSizeHalfPts }),
@@ -1047,8 +1243,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
             else if (question.type === QuestionType.COMPLEX_MULTIPLE_CHOICE) {
                 if (question.choices && question.choices.length > 0) {
                     question.choices.forEach((choice, idx) => {
-                        const letter = isRTL ? toArabicLetter(idx) : String.fromCharCode(65 + idx);
-                        const choiceRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL);
+                        const letter = getChoiceLetter(idx);
+                        const choiceRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                         questionsChildren.push(new Paragraph({
                             children: [
                                 createRun({ text: `[   ] ${letter}.  `, bold: true, size: fontSizeHalfPts }),
@@ -1148,7 +1344,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                     const answer = answers[i];
 
                     const promptNum = isRTL ? toArabicNumeral(i + 1) : String(i + 1);
-                    const promptRuns = prompt ? parseHtmlToRuns(prompt.text, mainFont, fontSizeHalfPts - 2, isRTL) : [];
+                    const promptRuns = prompt ? parseHtmlToRuns(prompt.text, mainFont, fontSizeHalfPts - 2, isRTL, 320, 240, bodyCsFont) : [];
                     const promptCell = new TableCell({
                         children: [
                             new Paragraph({
@@ -1164,8 +1360,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                         verticalAlign: VerticalAlign.CENTER
                     });
 
-                    const answerLet = isRTL ? toArabicLetter(i) : String.fromCharCode(65 + i);
-                    const answerRuns = answer ? parseHtmlToRuns(answer.text, mainFont, fontSizeHalfPts - 2, isRTL) : [];
+                    const answerLet = getChoiceLetter(i, true);
+                    const answerRuns = answer ? parseHtmlToRuns(answer.text, mainFont, fontSizeHalfPts - 2, isRTL, 320, 240, bodyCsFont) : [];
                     const answerCell = new TableCell({
                         children: [
                             new Paragraph({
@@ -1200,7 +1396,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                 if (question.tableData && question.tableData.rows.length > 0) {
                     const tableRows = question.tableData.rows.map(row => {
                         const cells = row.cells.filter(cell => !cell.isMerged).map(cell => {
-                            const cellRuns = parseHtmlToRuns(cell.content, mainFont, fontSizeHalfPts - 2, isRTL);
+                            const cellRuns = parseHtmlToRuns(cell.content, mainFont, fontSizeHalfPts - 2, isRTL, 320, 240, bodyCsFont);
                             return new TableCell({
                                 children: [new Paragraph({
                                     children: cellRuns,
@@ -1231,8 +1427,8 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                     if (question.choices && question.choices.length > 0) {
                         const isComplex = question.type === QuestionType.TABLE_COMPLEX_MULTIPLE_CHOICE;
                         question.choices.forEach((choice, idx) => {
-                            const letter = isRTL ? toArabicLetter(idx) : String.fromCharCode(65 + idx);
-                            const choiceRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL);
+                            const letter = getChoiceLetter(idx);
+                            const choiceRuns = parseHtmlToRuns(choice.text, mainFont, fontSizeHalfPts, isRTL, 320, 240, bodyCsFont);
                             const prefix = isComplex ? `[   ] ${letter}.  ` : `${letter}.  `;
                             questionsChildren.push(new Paragraph({
                                 children: [
@@ -1252,6 +1448,23 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
             // Spacer antar soal
             questionsChildren.push(new Paragraph({ text: "", spacing: { after: 120 }, bidirectional: isRTL, alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.LEFT }));
         }
+    }
+
+    if (showHamdalah) {
+        questionsChildren.push(new Paragraph({
+            alignment: AlignmentType.CENTER,
+            bidirectional: true,
+            spacing: { before: 200, after: 120 },
+            children: [new TextRun({
+                text: "— اَلْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ —",
+                bold: true,
+                boldComplexScript: true,
+                font: { name: arabicFont, cs: arabicFont, ascii: mainFont, hAnsi: mainFont },
+                size: fontSizeHalfPts + 2,
+                sizeComplexScript: fontSizeHalfPts + 2,
+                rightToLeft: true,
+            })],
+        }));
     }
 
     // Build document sections:
@@ -1316,8 +1529,7 @@ export const generateDocx = async (exam: Exam, settings: Settings, mode: 'exam' 
                         rightToLeft: isRTL,
                     },
                     paragraph: {
-                        lineSpacing: lineSpacingTwips,
-                        bidirectional: isRTL,
+                        spacing: { line: lineSpacingTwips },
                         alignment: isRTL ? AlignmentType.RIGHT : AlignmentType.LEFT,
                     },
                 },
