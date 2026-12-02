@@ -134,3 +134,10 @@ export const ArrowLeftIcon = ChevronLeftIcon;
 export const ArrowUpIcon = ({ className }: IconProps) => <i className={`bi bi-arrow-up ${className || ''}`}></i>;
 export const ArrowDownIcon = ({ className }: IconProps) => <i className={`bi bi-arrow-down ${className || ''}`}></i>;
 
+// Icons for Feedback & Telemetry UI
+export const ChatDotsIcon = ({ className }: IconProps) => <i className={`bi bi-chat-square-text-fill ${className || ''}`}></i>;
+export const BugIcon = ({ className }: IconProps) => <i className={`bi bi-bug-fill ${className || ''}`}></i>;
+export const LightbulbIcon = ({ className }: IconProps) => <i className={`bi bi-lightbulb-fill ${className || ''}`}></i>;
+export const SendIcon = ({ className }: IconProps) => <i className={`bi bi-send-fill ${className || ''}`}></i>;
+export const EnvelopeIcon = ({ className }: IconProps) => <i className={`bi bi-envelope-fill ${className || ''}`}></i>;
+

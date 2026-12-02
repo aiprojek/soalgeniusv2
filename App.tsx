@@ -16,6 +16,7 @@ import {
 } from './lib/cloudflareSync';
 import { hasAnyUnsavedCloudChanges } from './lib/cloudSync';
 import { initPwaAutoUpdater } from './lib/pwaUpdater';
+import { sendAppOpenPing, registerNativeTelemetryLifecycle } from './lib/telemetryService';
 
 import MainLayout from './components/MainLayout';
 import ArchiveView from './views/ArchiveView';
@@ -328,6 +329,50 @@ function AppContent() {
             },
         });
     }, [addToast, showConfirm]);
+
+    // --- Anonymous Per-Open Active Telemetry (Web, PWA, & Native-ready) ---
+    useEffect(() => {
+        if (isMigrating) return;
+
+        let localChangeTimer: ReturnType<typeof setTimeout> | null = null;
+        const bootTimer = setTimeout(() => {
+            void sendAppOpenPing({ reason: 'boot' });
+        }, 2500);
+
+        const handleOnline = () => {
+            void sendAppOpenPing({ reason: 'online' });
+        };
+
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') {
+                void sendAppOpenPing({ reason: 'resume' });
+            }
+        };
+
+        const handleLocalSettingsChange = () => {
+            if (localChangeTimer) clearTimeout(localChangeTimer);
+            localChangeTimer = setTimeout(() => {
+                void sendAppOpenPing({ reason: 'institution_change' });
+            }, 5000);
+        };
+
+        const unregisterNative = registerNativeTelemetryLifecycle(() => {
+            void sendAppOpenPing({ reason: 'resume' });
+        });
+
+        window.addEventListener('online', handleOnline);
+        document.addEventListener('visibilitychange', handleVisibility);
+        window.addEventListener('soalgenius:local-change', handleLocalSettingsChange);
+
+        return () => {
+            clearTimeout(bootTimer);
+            if (localChangeTimer) clearTimeout(localChangeTimer);
+            unregisterNative();
+            window.removeEventListener('online', handleOnline);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            window.removeEventListener('soalgenius:local-change', handleLocalSettingsChange);
+        };
+    }, [isMigrating]);
 
     // Helper untuk push history — update state secara atomik
     const pushViewHistory = useCallback((targetView: View, extra: Partial<Omit<NavState, 'view'>> = {}) => {

@@ -1,0 +1,16 @@
+name = "soalgenius-telemetry-proxy"
+main = "telemetry-worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Mode A (disarankan bersama Cloudflare Pages Function /api/register): "true"
+# Mode B (direct dari static web atau native APK tanpa Pages Function): "false"
+REQUIRE_WORKER_SECRET = "true"
+
+# Daftar domain web/PWA yang diizinkan pada Mode B (pisahkan dengan koma tanpa spasi ekstra)
+ALLOWED_ORIGINS = "https://soalgenius.pages.dev"
+
+# Tambahkan secret sensitif via Cloudflare Dashboard atau Wrangler CLI:
+# npx wrangler secret put GAS_WEBHOOK_URL
+# npx wrangler secret put GAS_SHARED_SECRET
+# npx wrangler secret put WORKER_SHARED_SECRET

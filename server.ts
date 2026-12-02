@@ -398,6 +398,235 @@ Format JSON yang diharapkan:
     }
   });
 
+  // Telemetry & Feedback Proxy Endpoint (Express parity with Cloudflare Pages functions/api/register.js)
+  const NATIVE_TELEMETRY_ORIGINS = new Set([
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "app://-",
+    "file://",
+    "null",
+  ]);
+
+  const isAllowedTelemetryOrigin = (req: express.Request): { allowed: boolean; headerOrigin: string | null } => {
+    const requestOrigin = req.get("origin");
+    if (!requestOrigin) {
+      return { allowed: true, headerOrigin: null };
+    }
+    const hostHeader = req.get("x-forwarded-host") || req.get("host") || "";
+    const protoHeader = (req.get("x-forwarded-proto") || req.protocol || "http").split(",")[0].trim();
+    const expectedSameOrigin = hostHeader ? `${protoHeader}://${hostHeader}` : "";
+    const extraAllowed = new Set(
+      String(process.env.TELEMETRY_ALLOWED_ORIGIN || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    const allowed =
+      (Boolean(expectedSameOrigin) && requestOrigin === expectedSameOrigin) ||
+      NATIVE_TELEMETRY_ORIGINS.has(requestOrigin) ||
+      extraAllowed.has(requestOrigin);
+
+    return { allowed, headerOrigin: allowed ? requestOrigin : null };
+  };
+
+  const applyTelemetryCorsHeaders = (res: express.Response, originHeader: string | null) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (originHeader) {
+      res.setHeader("Access-Control-Allow-Origin", originHeader);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Requested-With");
+    }
+  };
+
+  const parseSafeUpstreamUrl = (rawUrl: string): string | null => {
+    if (!rawUrl) return null;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+      const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+      if (
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        host.startsWith("127.") ||
+        host === "::1" ||
+        host === "0.0.0.0" ||
+        host.startsWith("169.254.") ||
+        host.startsWith("10.") ||
+        host.startsWith("192.168.") ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+        host.startsWith("fe80:") ||
+        host.endsWith(".internal") ||
+        host.endsWith(".local")
+      ) {
+        return null;
+      }
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  };
+
+  app.options("/api/register", (req, res) => {
+    const policy = isAllowedTelemetryOrigin(req);
+    if (!policy.allowed) {
+      return res.status(403).json({ status: "error", message: "origin_not_allowed" });
+    }
+    applyTelemetryCorsHeaders(res, policy.headerOrigin);
+    return res.status(204).end();
+  });
+
+  app.get("/api/register", async (req, res) => {
+    const policy = isAllowedTelemetryOrigin(req);
+    if (!policy.allowed) {
+      return res.status(403).json({ status: "error", message: "origin_not_allowed" });
+    }
+    applyTelemetryCorsHeaders(res, policy.headerOrigin);
+
+    const isDeep = String(req.query.deep || "") === "1";
+    const workerUrl = parseSafeUpstreamUrl(String(process.env.TELEMETRY_WORKER_URL || "").trim());
+    const workerSecret = String(process.env.TELEMETRY_WORKER_SECRET || "").trim();
+    const gasUrl = parseSafeUpstreamUrl(String(process.env.GAS_WEBHOOK_URL || "").trim());
+
+    const via = workerUrl ? "worker" : gasUrl ? "gas" : "none";
+    const baseInfo = {
+      ok: via !== "none",
+      configured: via !== "none",
+      via,
+      hasPagesWorkerSecret: Boolean(workerSecret),
+    };
+
+    if (!isDeep || !workerUrl) {
+      return res.json(baseInfo);
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const upstream = await fetch(workerUrl, {
+        method: "GET",
+        headers: workerSecret ? { "X-Worker-Secret": workerSecret } : {},
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const workerJson: any = await upstream.json().catch(() => ({}));
+      return res.json({
+        ...baseInfo,
+        ok: Boolean(baseInfo.ok && upstream.ok && workerJson?.workerConfigured !== false),
+        workerStatus: upstream.status,
+        workerConfigured: Boolean(workerJson?.workerConfigured),
+        workerRequireSecret: Boolean(workerJson?.workerRequireSecret),
+        workerHasSecret: Boolean(workerJson?.workerHasSecret),
+        workerHasGasSecret: Boolean(workerJson?.workerHasGasSecret),
+      });
+    } catch {
+      return res.json({
+        ...baseInfo,
+        ok: false,
+        workerStatus: 502,
+      });
+    }
+  });
+
+  app.post("/api/register", async (req, res) => {
+    const policy = isAllowedTelemetryOrigin(req);
+    if (!policy.allowed) {
+      return res.status(403).json({ status: "error", message: "origin_not_allowed" });
+    }
+    applyTelemetryCorsHeaders(res, policy.headerOrigin);
+
+    const data = req.body;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return res.status(400).json({ status: "error", message: "invalid_payload" });
+    }
+
+    if (Buffer.byteLength(JSON.stringify(data), "utf8") > 16 * 1024) {
+      return res.status(413).json({ status: "error", message: "payload_too_large" });
+    }
+
+    const action = String(data.action || "").toLowerCase().trim();
+    if (action !== "ping" && action !== "feedback") {
+      return res.status(400).json({ status: "error", message: "invalid_action" });
+    }
+
+    const clean = (val: unknown, maxLen: number) => String(val == null ? "" : val).trim().slice(0, maxLen);
+    const sanitized: Record<string, string> = {
+      action,
+      device_id: clean(data.device_id, 100),
+      device_type: clean(data.device_type, 160),
+      app_version: clean(data.app_version, 32),
+      local_date: clean(data.local_date, 20),
+      institution_name: clean(data.institution_name, 180),
+      institution_address: clean(data.institution_address, 240),
+      institution_contact: clean(data.institution_contact, 200),
+    };
+
+    if (action === "feedback") {
+      const cat = clean(data.category, 32);
+      sanitized.category = ["Bugs", "Saran", "Pesan"].includes(cat) ? cat : "Pesan";
+      sanitized.message = clean(data.message, 1800);
+      sanitized.contact = clean(data.contact, 200);
+      if (!sanitized.message) {
+        return res.status(400).json({ status: "error", message: "empty_message" });
+      }
+    }
+
+    const workerUrl = parseSafeUpstreamUrl(String(process.env.TELEMETRY_WORKER_URL || "").trim());
+    const workerSecret = String(process.env.TELEMETRY_WORKER_SECRET || "").trim();
+    const gasUrl = parseSafeUpstreamUrl(String(process.env.GAS_WEBHOOK_URL || "").trim());
+    const gasSecret = String(process.env.GAS_SHARED_SECRET || "").trim();
+
+    if (!workerUrl && !gasUrl) {
+      return res.status(503).json({ status: "error", message: "telemetry_not_configured" });
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      let upstream: Response;
+
+      if (workerUrl) {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (workerSecret) headers["X-Worker-Secret"] = workerSecret;
+        upstream = await fetch(workerUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(sanitized),
+          signal: controller.signal,
+        });
+      } else {
+        upstream = await fetch(gasUrl!, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...sanitized, secret: gasSecret }),
+          redirect: "follow",
+          signal: controller.signal,
+        });
+      }
+
+      clearTimeout(timer);
+      const text = await upstream.text();
+      let parsed: any;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        const isHtml = /<!doctype|<html/i.test(text);
+        return res.status(502).json({
+          status: "error",
+          message: isHtml ? "gas_auth_required_or_html_response" : "invalid_upstream_json",
+        });
+      }
+
+      return res.status(upstream.ok ? 200 : upstream.status).json(parsed);
+    } catch {
+      return res.status(502).json({ status: "error", message: "upstream_unreachable" });
+    }
+  });
+
   // Vite Middleware / Static Files
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

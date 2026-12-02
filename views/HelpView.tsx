@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { InfoIcon, StarsIcon, BankIcon, SearchIcon, CloseIcon } from '../components/Icons';
+import { InfoIcon, StarsIcon, BankIcon, SearchIcon, CloseIcon, ChatDotsIcon } from '../components/Icons';
 import type { View } from '../App';
 import AboutTab from './help/AboutTab';
 import FeaturesTab from './help/FeaturesTab';
 import GuideTab from './help/GuideTab';
+import FeedbackTab from './help/FeedbackTab';
 
-export type HelpTab = 'guide' | 'features' | 'about';
+export type HelpTab = 'guide' | 'features' | 'feedback' | 'about';
 
 interface HelpViewProps {
     onNavigate?: (view: View) => void;
@@ -18,6 +19,7 @@ const HelpView: React.FC<HelpViewProps> = ({ onNavigate }) => {
     const tabs: { id: HelpTab; label: string; sublabel: string; icon: React.ElementType }[] = [
         { id: 'guide', label: 'Panduan & Tutorial', sublabel: 'Langkah pengerjaan & tips', icon: BankIcon },
         { id: 'features', label: 'Katalog Fitur', sublabel: 'Daftar kemampuan sistem', icon: StarsIcon },
+        { id: 'feedback', label: 'Kirim Pesan', sublabel: 'Bug, saran & masukan', icon: ChatDotsIcon },
         { id: 'about', label: 'Tentang & FAQ', sublabel: 'Spesifikasi & tanya jawab', icon: InfoIcon },
     ];
 
@@ -113,7 +115,7 @@ const HelpView: React.FC<HelpViewProps> = ({ onNavigate }) => {
 
                 {/* Navigation Tabs - Desktop (md and up) */}
                 <div className="hidden md:block app-tab-shell p-1 w-full">
-                    <div className="grid grid-cols-3 gap-1 w-full">
+                    <div className="grid grid-cols-4 gap-1 w-full">
                         {tabs.map((tab) => {
                             const Icon = tab.icon;
                             const isActive = activeTab === tab.id;
@@ -156,6 +158,9 @@ const HelpView: React.FC<HelpViewProps> = ({ onNavigate }) => {
                         onNavigate={onNavigate}
                         onSwitchTab={handleQuickTopicSelect}
                     />
+                )}
+                {activeTab === 'feedback' && (
+                    <FeedbackTab onNavigate={onNavigate} />
                 )}
                 {activeTab === 'about' && (
                     <AboutTab 

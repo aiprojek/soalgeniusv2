@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
     AppMarkIcon, CoffeeIcon, GithubIcon, DiscussionIcon,
     ShieldCheckIcon, SparklesIcon, GlobeIcon, ServerIcon,
-    HddIcon, CheckIcon, CloseIcon
+    HddIcon, CheckIcon, CloseIcon, ChatDotsIcon
 } from '../../components/Icons';
 import type { View } from '../../App';
 import type { HelpTab } from '../HelpView';
@@ -79,6 +79,11 @@ const AboutTab: React.FC<AboutTabProps> = ({ onNavigate, onSwitchTab }) => {
             category: 'Akses & Instalasi',
             q: 'Apakah aplikasi ini bisa offline dan otomatis mendapatkan pembaruan jika sudah terinstal sebagai PWA?',
             a: 'Ya. SoalGenius mendukung mode offline penuh (PWA) sekaligus pembaruan otomatis (Auto-Update). Setiap kali ada rilis baru dan perangkat tersambung ke internet, aplikasi otomatis mengunduh Service Worker versi terbaru tanpa cache lama serta membersihkan cache usang—atau Anda dapat mengeklik "Periksa Pembaruan" di menu Pengaturan > Umum.'
+        },
+        {
+            category: 'Privasi & Telemetri',
+            q: 'Data apa yang dikirim oleh telemetri aplikasi dibuka dan formulir masukan?',
+            a: 'Setiap kali aplikasi dibuka, SoalGenius hanya mengirim ID perangkat acak lokal (UUID), tipe platform (Browser/PWA/Desktop/Native), versi rilis, serta nama lembaga pendidikan, alamat, dan kontak yang tertulis pada Kop Surat Anda (jika sudah diubah dari kop bawaan). Naskah ujian, butir soal, kunci jawaban, dan data siswa tidak pernah dikirim ke mana pun. Karena aplikasi ini 100% open-source (GNU GPL v3), Anda atau tim IT sekolah bebas membedah langsung kode sumbernya di GitHub (khususnya lib/telemetryService.ts) maupun memeriksa tab Network browser untuk memastikan keamanan privasi ini.'
         },
         {
             category: 'Lisensi & Hak Cipta',
@@ -322,11 +327,33 @@ const AboutTab: React.FC<AboutTabProps> = ({ onNavigate, onSwitchTab }) => {
                     </span>
                 </a>
 
+                <button
+                    type="button"
+                    onClick={() => onSwitchTab?.('feedback')}
+                    className="app-surface p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] hover:border-[var(--border-secondary)] transition-all flex flex-col justify-between group shadow-xs text-left cursor-pointer"
+                >
+                    <div className="space-y-2">
+                        <div className="w-9 h-9 rounded-[var(--radius-control)] bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center">
+                            <ChatDotsIcon className="text-base" />
+                        </div>
+                        <h4 className="font-bold text-xs sm:text-sm text-[var(--text-primary)] group-hover:text-[var(--text-accent)] transition-colors">
+                            Kirim Bug, Saran & Pesan
+                        </h4>
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                            Punya masukan atau menemukan bug? Kirim langsung lewat formulir pesan di dalam aplikasi.
+                        </p>
+                    </div>
+                    <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 mt-3">
+                        <span>Buka Formulir Pesan</span>
+                        <i className="bi bi-arrow-right text-[10px]"></i>
+                    </span>
+                </button>
+
                 <a
                     href="https://lynk.id/aiprojek/s/bvBJvdA"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="app-surface p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] hover:border-[var(--border-secondary)] transition-all flex flex-col justify-between group shadow-xs sm:col-span-2 lg:col-span-2"
+                    className="app-surface p-4 rounded-[var(--radius-card)] border border-[var(--border-primary)] hover:border-[var(--border-secondary)] transition-all flex flex-col justify-between group shadow-xs"
                 >
                     <div className="space-y-2">
                         <div className="w-9 h-9 rounded-[var(--radius-control)] bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center justify-center">
